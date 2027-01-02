@@ -127,12 +127,9 @@ test('before the controller presents, the card shows the state it starts in', (t
   assert.equal(text('#cockpit-context-updated'), '--:--:--Z');
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'false');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Enable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Enable cockpit weather effects');
-  assert.equal(text('#cockpit-weather-state'), 'OFF');
+  assert.equal(text('#cockpit-weather-toggle'), 'OFF');
 });
 
 test('a snapshot fills the card and keeps classes other code sets', async (t) => {
@@ -222,6 +219,9 @@ test('each count names the provider its snapshot reports, with its feed state', 
       label: 'AIS vessels',
       source: 'Datalastic',
       sourceStatus: 'stale',
+      // Its last snapshot, 6 min before the time it is shown at.
+      sourceDataAt: Date.UTC(2026, 9, 31, 12, 28, 56),
+      sourceAtMs: Date.UTC(2026, 9, 31, 12, 34, 56),
       count: 3,
       relationship: 'OBSERVED',
       nearest: [],
@@ -242,7 +242,10 @@ test('each count names the provider its snapshot reports, with its feed state', 
   const source = (id) => $(`[data-context-cohort="${id}"] small`);
   assert.equal(source('flights').textContent, 'adsb.lol · FALLBACK');
   assert.equal(source('military').textContent, 'Plane Finder');
-  assert.equal(source('ais-live-vessels').textContent, 'Datalastic · STALE');
+  assert.equal(
+    source('ais-live-vessels').textContent,
+    '6 min ago · Datalastic',
+  );
   assert.equal(source('military-installations').textContent, 'OpenStreetMap');
   // The tile ellipsizes; the full name stays readable on hover.
   assert.equal(source('flights').title, 'adsb.lol · FALLBACK');
@@ -552,12 +555,9 @@ test('the weather toggle renders its state and the action it offers', async (t) 
   await nextTick();
   const weather = $('#cockpit-weather-toggle');
   assert.equal(weather.getAttribute('aria-pressed'), 'true');
-  assert.equal(
-    weather.getAttribute('aria-label'),
-    'Disable cockpit weather effects',
-  );
+  assert.equal(weather.getAttribute('aria-label'), 'Cockpit weather effects');
   assert.equal(weather.title, 'Disable cockpit weather effects');
-  assert.equal(text('#cockpit-weather-state'), 'ON');
+  assert.equal(text('#cockpit-weather-toggle'), 'ON');
   assert.equal(owner.contextView.weather, true);
 });
 
@@ -578,7 +578,9 @@ test('re-renders keep the collapse the controller presents and leave it the layo
   assert.equal(toggle.getAttribute('aria-expanded'), 'false');
   assert.equal(toggle.getAttribute('aria-label'), 'Expand Contact panel');
   assert.equal(toggle.title, 'Expand contact panel');
-  assert.equal(toggle.textContent.trim(), 'chevron_right');
+  // The kit's collapse button: a plus while collapsed.
+  assert.equal(toggle.textContent.trim(), 'add');
+  assert.ok(toggle.classList.contains('ui-collapse-button'));
 });
 
 test('the card is labelled in the UI language', async (t) => {
@@ -588,13 +590,13 @@ test('the card is labelled in the UI language', async (t) => {
   const subject = translate('CONTACTS · 250 KM');
   assert.notEqual(subject, 'CONTACTS · 250 KM');
   assert.equal(text('#cockpit-context-subject'), subject);
-  assert.equal(text('#cockpit-weather-state'), translate('OFF'));
+  assert.equal(text('#cockpit-weather-toggle'), translate('OFF'));
   syncWeatherToggle.call(owner, true);
   await nextTick();
-  assert.equal(text('#cockpit-weather-state'), translate('ON'));
+  assert.equal(text('#cockpit-weather-toggle'), translate('ON'));
   assert.equal(
     $('#cockpit-weather-toggle').getAttribute('aria-label'),
-    translate('Disable cockpit weather effects'),
+    translate('Cockpit weather effects'),
   );
 });
 
@@ -859,7 +861,11 @@ test('the airline list measures from the height an aircraft with no reported alt
   owner.services.isLayerEnabled = (id) => id === 'flights';
   // A: 1 km east at the same height. B: parked directly underneath.
   const drawn = {
-    a: fromDegrees(lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)), lat, 10000),
+    a: fromDegrees(
+      lon + 1 / (111.32 * Math.cos((lat * Math.PI) / 180)),
+      lat,
+      10000,
+    ),
     b: fromDegrees(lon, lat, 0),
   };
   const getNearby = (centre, range, max) => {

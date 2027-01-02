@@ -217,7 +217,7 @@ export function summarizeAwarenessCohort(
       relationship: AWARENESS_RELATIONSHIP.UNKNOWN,
       count: null,
       nearest: [],
-      reason: msg('feed stale'),
+      reason: msg('feed not updating'),
     };
   const normalized = (Array.isArray(items) ? items : [])
     .filter(

@@ -1,12 +1,19 @@
 /**
- * A passes run laid out as a list (`layout: 'passList'`): Next pass of a
- * satellite, a row per pass, or Imaging passes, a row per satellite. Which pass
+ * A passes run laid out as a list (`layout: 'passList'`): Satellite overhead
+ * pass, a row per pass, or Imaging passes, a row per satellite. Which pass
  * its card shows and the facts it lists, in the page language. Each pass is
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
-import { formatRunTime } from '../workflows/runText.js';
+import {
+  formatDate,
+  formatNumber,
+  formatTimeZone,
+  msg,
+  t,
+  tn,
+} from '../i18n/index.js';
+import { formatRunTime, formatZonedRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
 /**
@@ -116,6 +123,10 @@ export function nowLabelLeft(pct, size, gap = 6) {
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;
 
+/** "3 passes", in the page language. */
+export const passCountText = (n) =>
+  tn(n, '{count} pass', '{count} passes', { count: formatNumber(n) });
+
 /**
  * A satellite's row under its name: when, how far (or how high) and, with
  * more than one, how many passes it has in the window.
@@ -123,12 +134,7 @@ export const satelliteTime = (item) => item.time ?? item.window.from;
 export function satelliteLine(item) {
   const parts = [passClock(satelliteTime(item)), passFigure(item)];
   const { passes } = item.pass;
-  if (passes > 1)
-    parts.push(
-      tn(passes, '{count} pass', '{count} passes', {
-        count: formatNumber(passes),
-      }),
-    );
+  if (passes > 1) parts.push(passCountText(passes));
   return parts.join(' · ');
 }
 
@@ -190,7 +196,8 @@ export function barTicks(entries, span) {
 
 /**
  * The passes by the day they rise on (or of the time `when` gives), in the
- * page's time zone (or `timeZone`), each day with its label ("Wed, Dec 9").
+ * page's time zone (or `timeZone`), each day with its label, which names that
+ * zone for the clock times under it ("Wed, Dec 9, UTC").
  * @returns {Array<{key: string, label: string, entries: Array<{item: object, index: number}>}>}
  */
 export function passDays(
@@ -215,6 +222,7 @@ export function passDays(
           month: 'short',
           day: 'numeric',
           timeZone,
+          timeZoneName: 'short',
         }),
         entries: [],
       };
@@ -239,10 +247,55 @@ function lastsText(item, cut) {
     : t('over {time}', { time: durationText(minutes) });
 }
 
-function visibleText(pass) {
-  if (pass.visible) return t('Yes');
-  if (!pass.observerDark) return t('No, daylight');
-  return t("No, in Earth's shadow");
+// A visible stretch that stays below this reads "low".
+const LOW_DEG = 30;
+// A stretch within this of rise and set is the whole pass.
+const WHOLE_MS = 10_000;
+
+/**
+ * Whether and when a pass can be seen, on one line: Yes for the whole pass,
+ * "From 12:58 AM · NE" when it leaves Earth's shadow late, "Until …" when it
+ * goes into it early, two times for a middle stretch, each ", low" while it
+ * stays under 30°. No says why: daylight all pass, or Earth's shadow.
+ */
+function visibleText(item) {
+  const { pass } = item;
+  if (!pass.visible)
+    return (pass.everDark ?? pass.observerDark)
+      ? t("No, in Earth's shadow")
+      : t('No, daylight');
+  const from = Date.parse(pass.visibleFrom);
+  const to = Date.parse(pass.visibleTo);
+  // A run kept from before the stretch was known.
+  if (!Number.isFinite(from) || !Number.isFinite(to)) return t('Yes');
+  const low =
+    Number.isFinite(pass.visibleMaxDeg) && pass.visibleMaxDeg < LOW_DEG;
+  const fromRise = from - Date.parse(item.window.from) <= WHOLE_MS;
+  const toSet = Date.parse(pass.set) - to <= WHOLE_MS;
+  if (fromRise && toSet) return low ? t('Yes, low') : t('Yes');
+  if (toSet) {
+    const at = {
+      time: passClock(pass.visibleFrom),
+      direction: t(pass.visibleFromDir),
+    };
+    return low
+      ? t('From {time} · {direction}, low', at)
+      : t('From {time} · {direction}', at);
+  }
+  if (fromRise) {
+    const at = {
+      time: passClock(pass.visibleTo),
+      direction: t(pass.visibleToDir),
+    };
+    return low
+      ? t('Until {time} · {direction}, low', at)
+      : t('Until {time} · {direction}', at);
+  }
+  const span = {
+    from: passClock(pass.visibleFrom),
+    to: passClock(pass.visibleTo),
+  };
+  return low ? t('{from}–{to}, low', span) : t('{from}–{to}', span);
 }
 
 /**
@@ -264,7 +317,11 @@ function imagingFacts(item) {
       ? t('Imaged it')
       : t('Images it');
   return [
-    { key: 'images', label, value: formatRunTime(imaging.closest) },
+    {
+      key: 'images',
+      label,
+      value: formatZonedRunTime(imaging.closest),
+    },
     {
       key: 'track',
       label: t('Ground track'),
@@ -307,7 +364,8 @@ function imagingFacts(item) {
  * `{key, label, value}` (a pass judged by what it can image has its own). A
  * pass up since before the searched `window` (`{from, to}`, ISO) rises
  * "before" its start; one still up at its end sets "after" it, and lasts
- * "over" what the window holds.
+ * "over" what the window holds. Rises has the `zone` of them all, for its label:
+ * beside its time and direction it does not fit on a line.
  */
 export function passFacts(item, window) {
   if (item.pass.imaging) return imagingFacts(item);
@@ -317,6 +375,9 @@ export function passFacts(item, window) {
     {
       key: 'rises',
       label: t('Rises'),
+      zone: formatTimeZone(
+        Date.parse(pass.before ? window.from : item.window.from),
+      ),
       value: pass.before
         ? t('before {time}', { time: formatRunTime(window.from) })
         : t('{time} · {direction}', {
@@ -346,6 +407,6 @@ export function passFacts(item, window) {
     // Imaging passes does not say whether a pass can be seen.
     ...(pass.visible == null
       ? []
-      : [{ key: 'visible', label: t('Visible'), value: visibleText(pass) }]),
+      : [{ key: 'visible', label: t('Visible'), value: visibleText(item) }]),
   ];
 }

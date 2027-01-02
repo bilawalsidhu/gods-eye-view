@@ -6,6 +6,8 @@ import {
 } from '../../../src/data/vesselTypes.js';
 export const AISSTREAM_CACHE_MAX = 50000;
 export const AISSTREAM_STALE_MS = 30 * 60 * 1000;
+/** How far ahead of this clock a polled position's time may be: clocks differ. */
+export const AIS_MAX_AHEAD_MS = 10 * 60_000;
 // A capped snapshot leads with SAR aircraft and distress beacons, up to this
 // share of it, so a burst of beacon MMSIs cannot push the ships out.
 const AISSTREAM_SAFETY_ROW_SHARE = 0.1;
@@ -41,9 +43,16 @@ const _aisStreamStations = new Set();
  *
  * @param {Object} envelope Parsed, non-error AIS envelope.
  * @param {boolean} worldwide Whether the active socket subscribed to the worldwide box.
+ * @param {number} [heardAt] When the position was heard (ms), from which its
+ *   retention runs. A polled feed passes the fix's own time: its answers
+ *   repeat positions that are already old.
  * @returns {boolean} True when an AIS record was recognised.
  */
-export function ingestAisStreamEnvelope(envelope, worldwide = false) {
+export function ingestAisStreamEnvelope(
+  envelope,
+  worldwide = false,
+  heardAt = Date.now(),
+) {
   // Single shared recognition rule (also used by the adapter's tests), so the
   // liveness predicate that ships is the one under test. An envelope carrying
   // only an MMSI is not proof the feed works.
@@ -63,6 +72,14 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
   // Heard again after the retention window: start afresh, as after a prune.
   const known = _aisStreamVessels.get(mmsi);
   if (known && known._updatedAt < aisExpiryCutoffMs()) dropAisVessel(mmsi);
+  // A polled answer can be older than what another one already gave. A time
+  // ahead of the clock says only that the clock was set back.
+  else if (
+    known &&
+    known._updatedAt > heardAt &&
+    known._updatedAt <= Date.now()
+  )
+    return true;
 
   if (messageType === 'ShipStaticData' || messageType === 'StaticDataReport') {
     const previous = _aisStreamStatic.get(mmsi) || {};
@@ -177,7 +194,7 @@ export function ingestAisStreamEnvelope(envelope, worldwide = false) {
     // A SAR aircraft's altitude (metres) and whether its barometer gave it
     // rather than its GNSS receiver; only such a row carries them.
     ...(sarReport && aircraftAltitude(message)),
-    _updatedAt: Date.now(),
+    _updatedAt: heardAt,
     _worldwide: worldwide,
   };
   row._kind = rowKind(row);
@@ -433,29 +450,56 @@ export function aisStreamVesselCount() {
   return count ? { count, at } : null;
 }
 
+/** Whether a row is within an area, near enough for deciding what to keep. */
+function rowWithin(row, { lat, lon, radiusKm }) {
+  const dLon = Math.abs(((row.lon - lon + 540) % 360) - 180);
+  return (
+    Math.hypot(row.lat - lat, dLon * Math.cos((lat * Math.PI) / 180)) *
+      111.32 <=
+    radiusKm
+  );
+}
+
 /**
  * The current rows, newest first, in runs: SAR aircraft and distress beacons
  * first, up to a tenth of the request; then every vessel; then the rest of
  * those, then aids to navigation, stations and platforms. A capped request
  * keeps a distress signal and never gives up a ship for a buoy.
- * @returns {{rows: Array<object>, truncated: boolean}} `truncated`: the cap
- *   left out unexpired rows.
+ * @param {number} maxRows
+ * @param {Array<{lat: number, lon: number, radiusKm: number}>} [areas] Where
+ *   the client is looking, and what was read of it: a vessel in more of them
+ *   comes first, so a cap never gives it up for a newer one elsewhere.
+ * @returns {{rows: Array<object>, truncated: boolean, worldwideVesselCount: ?number,
+ *   worldwideVesselCountAt: ?string}}
+ *   The worldwide ship total is unknown if any fresh ship was heard regionally.
  */
-export function aisStreamRows(maxRows) {
+export function aisStreamRows(maxRows, areas = []) {
   const cutoff = aisExpiryCutoffMs();
   const safety = [];
   const vessels = [];
   const fixed = [];
+  let allShipsWorldwide = true;
   for (const row of _aisStreamVessels.values()) {
     if (row._updatedAt < cutoff) continue;
     const kind = row._kind;
-    if (kind === null) vessels.push(row);
-    else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
+    if (kind === null) {
+      vessels.push(row);
+      allShipsWorldwide &&= row._worldwide;
+    } else if (kind === 'aircraft' || kind === 'beacon') safety.push(row);
     else fixed.push(row);
   }
   const newestFirst = (a, b) => b._updatedAt - a._updatedAt;
   safety.sort(newestFirst);
   vessels.sort(newestFirst);
+  if (areas.length && safety.length + vessels.length > maxRows) {
+    const inAreas = new Map(
+      vessels.map((row) => [
+        row,
+        areas.filter((area) => rowWithin(row, area)).length,
+      ]),
+    );
+    vessels.sort((a, b) => inAreas.get(b) - inAreas.get(a));
+  }
   const head = safety.splice(
     0,
     Math.floor(maxRows * AISSTREAM_SAFETY_ROW_SHARE),
@@ -468,7 +512,15 @@ export function aisStreamRows(maxRows) {
     .concat(vessels, safety, fixed)
     .slice(0, maxRows)
     .map(({ _updatedAt, _worldwide, _kind, ...row }) => row);
-  return { rows, truncated };
+  const worldwideVesselCount =
+    allShipsWorldwide && vessels.length ? vessels.length : null;
+  return {
+    rows,
+    truncated,
+    worldwideVesselCount,
+    worldwideVesselCountAt:
+      truncated && worldwideVesselCount ? newestAisPositionAt(vessels) : null,
+  };
 }
 
 /**
@@ -487,6 +539,15 @@ export function pruneAisStreamCache() {
     if (_aisStreamStatic.size <= AISSTREAM_CACHE_MAX) break;
     if (!_aisStreamVessels.has(mmsi)) _aisStreamStatic.delete(mmsi);
   }
+}
+
+/** Forget every vessel, for a feed whose coverage replaces the last one's. */
+export function clearAisStreamCache() {
+  _aisStreamVessels.clear();
+  _aisStreamStatic.clear();
+  _aisStreamTracks.clear();
+  _aisStreamTrackPending.clear();
+  _aisStreamStations.clear();
 }
 
 /** Map sizes, for tests. */

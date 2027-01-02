@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import { formatNumber, getLocale, t, tn } from '../../../i18n/index.js';
 import { inViewTest, recordMatches } from '../../../data/entityContext.js';
+import { isViewFrame } from '../../../geo/viewFrame.js';
 import { greatCircleKm } from '../../../geoDistance.js';
 import { distanceText } from '../../distanceText.js';
-import { inspectorGroundDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
+import { inspectorOutsideDistance, inspectorScopeLabel } from '../../inspectorSpatialIndex.js';
 import { inspectorScope, useEntityCardStore } from '../../stores/entityCard.js';
 import { usePanelChromeStore } from '../../stores/panelChrome.js';
 import { useCctvStore } from '../../stores/cctv.js';
@@ -28,7 +29,7 @@ const chrome = usePanelChromeStore();
 const cctvView = useCctvStore();
 const layer = computed(() => {
   void store.layerRevision;
-  return store.liveLayers().find((row) => row.id === 'cctv');
+  return store.liveLayer('cctv');
 });
 const layerName = computed(() => layer.value?.name ?? '');
 const catalogLoading = computed(() => {
@@ -83,11 +84,11 @@ const catalogState = computed(() => {
 });
 const catalogTone = computed(() => ({ ready: 'nominal', failed: 'unavailable', loading: 'loading' })[catalogState.value]);
 // In-view cameras lead the list, nearest the centre first. The rest of the
-// catalog follows, ranked from the view edge. Globe keeps the source order.
+// catalog follows, ranked by `inspectorOutsideDistance`. Globe keeps the source order.
 const CLOSEST_CITY_SAMPLE = 3;
 const localView = computed(() => {
   const where = store.settledView;
-  return where?.center && store.scopeTier && !store.scopeTier.globe ? where : null;
+  return where?.center && store.settledTier && !store.settledTier.globe ? where : null;
 });
 const ranked = (cameras, distanceKm) =>
   cameras
@@ -124,19 +125,19 @@ const scoped = computed(() => {
   if (!where) return { scope: 'loaded', items };
   if (searching.value) return { scope: 'search', items: rankedCatalog.value };
   const scope = inspectorScope(where);
-  const member = scope.noGround
+  const frame = isViewFrame(where.frustum) ? where.frustum : null;
+  const member = scope.noGround && !frame
     ? () => false
     : inViewTest(where.rect, where.center, {
-        hemisphere: scope.hemisphere,
+        frame,
+        hemisphere: !frame && scope.hemisphere,
         clipViewport: true,
         heightM: where.heightM,
         eye: where.eye,
         corners: where.corners,
       });
   const centreDistance = fromCentre(where);
-  const outsideDistance = scope.noGround || !where.rect
-    ? centreDistance
-    : inspectorGroundDistance(where, where.rect, scope.hemisphere);
+  const outsideDistance = inspectorOutsideDistance(where, scope.hemisphere).rowKm;
   const inView = [];
   const outside = [];
   for (const camera of items) (member(camera) ? inView : outside).push(camera);
@@ -158,10 +159,8 @@ const summaryFilter = computed(() => {
 const scopeText = computed(() => {
   const { scope } = scoped.value;
   if (scope === 'loaded' || catalogState.value !== 'ready') return '';
-  const loaded = t('{n} loaded', {
-    context: 'Cameras list',
-    n: formatNumber(scope === 'near' ? scoped.value.items.length : catalog.value.items.length),
-  });
+  const count = scope === 'near' ? scoped.value.items.length : catalog.value.items.length;
+  const loaded = tn(count, '{n} camera loaded', '{n} cameras loaded', { n: formatNumber(count) });
   if (scope === 'near') return [props.near.name, distanceText(contextRadiusKm.value), loaded].join(' · ');
   return scope === 'search' ? loaded : [inspectorScopeLabel(scope), loaded].join(' · ');
 });
@@ -276,7 +275,7 @@ const liveText = computed(() =>
   replaying.value ? t('Replay', { context: 'camera feed' }) : playing.value ? t('Live') : t('Paused'),
 );
 const dotClass = computed(() =>
-  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--stale',
+  replaying.value ? 'view-context__dot--replay' : playing.value ? 'view-context__dot--nominal' : 'view-context__dot--attention',
 );
 
 function openCamera(camera) {

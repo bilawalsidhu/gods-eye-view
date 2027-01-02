@@ -76,13 +76,13 @@ function fixture(t, { searchThreshold = 8 } = {}) {
 }
 
 const optionCodes = () =>
-  [...document.querySelectorAll('.locale-picker-option')].map(
-    (option) => option.dataset.locale,
+  [...document.querySelectorAll('.corner-picker-option')].map(
+    (option) => option.dataset.option,
   );
 
 test('closed, the button names the active language and the list is hidden', (t) => {
   const { $ } = fixture(t);
-  const button = $('.locale-picker-button');
+  const button = $('.corner-picker-button');
   assert.equal(button.getAttribute('aria-label'), 'Language: English');
   assert.equal(button.getAttribute('aria-expanded'), 'false');
   assert.equal(button.getAttribute('aria-controls'), 'locale-picker-popup');
@@ -91,19 +91,19 @@ test('closed, the button names the active language and the list is hidden', (t) 
   assert.equal($('#locale-picker').classList.contains('is-open'), false);
   // The current language first, then the rest by their own names.
   assert.deepEqual(optionCodes(), ['en', 'de', 'es', 'fr', 'zh-CN']);
-  assert.equal($('[data-locale="en"]').getAttribute('aria-selected'), 'true');
-  assert.ok($('[data-locale="en"] .locale-picker-check'));
-  assert.equal($('[data-locale="de"] .locale-picker-check'), null);
-  const chinese = $('[data-locale="zh-CN"] .locale-picker-option-code');
+  assert.equal($('[data-option="en"]').getAttribute('aria-selected'), 'true');
+  assert.ok($('[data-option="en"] .corner-picker-check'));
+  assert.equal($('[data-option="de"] .corner-picker-check'), null);
+  const chinese = $('[data-option="zh-CN"] .locale-picker-option-code');
   assert.equal(chinese.textContent, 'Chinese (Simplified)');
   assert.equal(chinese.lang, 'en');
-  assert.equal($('[data-locale="de"] .locale-picker-option-code').lang, '');
-  assert.equal($('.locale-picker-search'), null);
+  assert.equal($('[data-option="de"] .locale-picker-option-code').lang, '');
+  assert.equal($('.corner-picker-search'), null);
 });
 
 test('opening focuses the list on the current language; keys move and choose', async (t) => {
   const { $, chosen, key, settle } = fixture(t);
-  const button = $('.locale-picker-button');
+  const button = $('.corner-picker-button');
   button.click();
   await settle();
   const list = $('#locale-picker-listbox');
@@ -121,8 +121,8 @@ test('opening focuses the list on the current language; keys move and choose', a
     list.getAttribute('aria-activedescendant'),
     'locale-picker-option-de',
   );
-  assert.equal($('[data-locale="de"]').classList.contains('is-active'), true);
-  assert.equal($('[data-locale="en"]').classList.contains('is-active'), false);
+  assert.equal($('[data-option="de"]').classList.contains('is-active'), true);
+  assert.equal($('[data-option="en"]').classList.contains('is-active'), false);
   key(list, { key: 'Enter' });
   await settle();
   assert.deepEqual(chosen, ['de']);
@@ -132,10 +132,10 @@ test('opening focuses the list on the current language; keys move and choose', a
 
 test('choosing the active language closes and leaves it to the shell; Escape and outside presses close', async (t) => {
   const { $, chosen, key, outside, settle } = fixture(t);
-  const button = $('.locale-picker-button');
+  const button = $('.corner-picker-button');
   button.click();
   await settle();
-  $('[data-locale="en"]').click();
+  $('[data-option="en"]').click();
   await settle();
   // The shell keeps it, or, while another language loads, goes back to it.
   assert.deepEqual(chosen, ['en']);
@@ -161,7 +161,7 @@ test('while open, keys typed in the list stay out of the page shortcuts', async 
   const shortcut = () => reached++;
   document.addEventListener('keydown', shortcut);
   t.after(() => document.removeEventListener('keydown', shortcut));
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   key($('#locale-picker-listbox'), { key: 'f' });
   await settle();
@@ -170,7 +170,7 @@ test('while open, keys typed in the list stay out of the page shortcuts', async 
     $('#locale-picker-listbox').getAttribute('aria-activedescendant'),
     'locale-picker-option-fr',
   );
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   key(document.body, { key: 'f' });
   assert.equal(reached, 1);
@@ -178,9 +178,9 @@ test('while open, keys typed in the list stay out of the page shortcuts', async 
 
 test('above the threshold a search field filters the list and owns the active option', async (t) => {
   const { $, chosen, key, settle } = fixture(t, { searchThreshold: 3 });
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
-  const search = $('.locale-picker-search');
+  const search = $('.corner-picker-search');
   assert.equal(document.activeElement === search, true);
   assert.equal(
     search.getAttribute('aria-activedescendant'),
@@ -194,12 +194,12 @@ test('above the threshold a search field filters the list and owns the active op
   search.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
   assert.deepEqual(optionCodes(), ['es']);
-  assert.equal($('.locale-picker-empty').hidden, true);
+  assert.equal($('.corner-picker-empty').hidden, true);
   search.value = 'zzz';
   search.dispatchEvent(new Event('input', { bubbles: true }));
   await settle();
   assert.deepEqual(optionCodes(), []);
-  assert.equal($('.locale-picker-empty').hidden, false);
+  assert.equal($('.corner-picker-empty').hidden, false);
   assert.equal(search.hasAttribute('aria-activedescendant'), false);
   search.value = 'fran';
   search.dispatchEvent(new Event('input', { bubbles: true }));
@@ -208,15 +208,15 @@ test('above the threshold a search field filters the list and owns the active op
   await settle();
   assert.deepEqual(chosen, ['fr']);
   // Reopening starts from an empty search with every language.
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
-  assert.equal($('.locale-picker-search').value, '');
+  assert.equal($('.corner-picker-search').value, '');
   assert.equal(optionCodes().length, 5);
 });
 
 test('focus leaving the picker closes it', async (t) => {
   const { $, outside, picker, settle } = fixture(t);
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   $('#locale-picker').dispatchEvent(
     new FocusEvent('focusout', { bubbles: true, relatedTarget: outside }),
@@ -228,9 +228,9 @@ test('focus leaving the picker closes it', async (t) => {
 
 test('a choice arrives after the list is closed on screen', async (t) => {
   const { $, chosen, closedAtChoice, settle } = fixture(t);
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
-  $('[data-locale="fr"]').click();
+  $('[data-option="fr"]').click();
   await settle();
   assert.deepEqual(chosen, ['fr']);
   assert.deepEqual(closedAtChoice, [true]);
@@ -241,12 +241,12 @@ test('every opening scrolls the active option into view', async (t) => {
   const scrolled = [];
   const original = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = function () {
-    scrolled.push(this.dataset.locale);
+    scrolled.push(this.dataset.option);
   };
   t.after(() => {
     HTMLElement.prototype.scrollIntoView = original;
   });
-  const button = $('.locale-picker-button');
+  const button = $('.corner-picker-button');
   button.click();
   await settle();
   button.click();
@@ -278,14 +278,14 @@ test('closing or unmounting an open picker releases its page listeners', async (
   };
   spy(globalThis, removed);
   spy(document, removed);
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   assert.deepEqual(added.sort(), ['keydown', 'pointerdown']);
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   assert.deepEqual(removed.sort(), ['keydown', 'pointerdown']);
   removed.length = 0;
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
   unmount();
   assert.deepEqual(removed.sort(), ['keydown', 'pointerdown']);
@@ -293,7 +293,7 @@ test('closing or unmounting an open picker releases its page listeners', async (
 
 test('arrow keys on the button open the list; the Space that chose an option does not click it', async (t) => {
   const { $, chosen, key, settle } = fixture(t);
-  const button = $('.locale-picker-button');
+  const button = $('.corner-picker-button');
   key(button, { key: 'ArrowDown' });
   await settle();
   assert.equal($('#locale-picker-popup').hidden, false);
@@ -321,9 +321,9 @@ test('arrow keys on the button open the list; the Space that chose an option doe
 
 test('pointing at an option makes it the active one', async (t) => {
   const { $, settle } = fixture(t);
-  $('.locale-picker-button').click();
+  $('.corner-picker-button').click();
   await settle();
-  $('[data-locale="es"] .locale-picker-native').dispatchEvent(
+  $('[data-option="es"] .corner-picker-name').dispatchEvent(
     new PointerEvent('pointermove', { bubbles: true }),
   );
   await settle();
@@ -344,9 +344,23 @@ test('the provider settings corner shows the picker only while the shell publish
   assert.equal(document.getElementById('locale-picker') === null, true);
   store.publishPicker({ current: 'de', onSelect() {} });
   await nextTick();
-  const code = document.querySelector('#corner-actions .locale-picker-code');
+  const corner = document.getElementById('corner-actions');
+  const button = corner.querySelector('.corner-picker-button');
+  const code = corner.querySelector('.locale-picker-code');
   assert.equal(code?.textContent, 'DE');
+  assert.equal(corner.hasAttribute('data-picker-open'), false);
+
+  button.click();
+  await nextTick();
+  assert.equal(corner.hasAttribute('data-picker-open'), true);
+  button.click();
+  await nextTick();
+  assert.equal(corner.hasAttribute('data-picker-open'), false);
+
+  button.click();
+  await nextTick();
   store.publishPicker(null);
   await nextTick();
   assert.equal(document.getElementById('locale-picker') === null, true);
+  assert.equal(corner.hasAttribute('data-picker-open'), false);
 });

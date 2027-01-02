@@ -5,7 +5,7 @@
   "title": "New Orleans Regional Planning Commission Imagery",
   "provider": "New Orleans RPC",
   "description": "Aerial orthophotos: New Orleans Regional Planning Commission jurisdiction.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

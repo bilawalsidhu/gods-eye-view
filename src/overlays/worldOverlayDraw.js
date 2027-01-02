@@ -202,6 +202,9 @@ export function destroyWorldOverlayDraw() {
   clearWorldOverlayTextMeasureCache();
 }
 
+/** The most of a card's content width its status chip may take. */
+const CHIP_SHARE = 0.48;
+
 /**
  * Measure text with a font-aware cache.
  * @param {CanvasRenderingContext2D} ctx
@@ -491,15 +494,12 @@ function resolveNativeCardCache(entry) {
       const part = parts[i].trim();
       if (part) rest.push(part);
     }
-    if (
-      rest.length >= 2 &&
-      rest[rest.length - 2].toUpperCase() === 'SIGNAL LOST'
-    ) {
-      if (!chip || chip === 'STALE') chip = 'SIGNAL LOST';
-      rest.splice(rest.length - 2, 1);
-    } else if (rest.length > 0) {
+    // A status the entry carries (`status`: a tracked plane's age or SIGNAL
+    // LOST, already worded) is its chip; only a bare EMERGENCY word at the
+    // end of the title is lifted into one here.
+    if (rest.length > 0) {
       const lastUpper = rest[rest.length - 1].toUpperCase();
-      if (lastUpper === 'STALE' || lastUpper === 'EMERGENCY') {
+      if (lastUpper === 'EMERGENCY') {
         if (!chip) chip = lastUpper;
         if (chip === lastUpper) rest.pop();
       }
@@ -549,9 +549,24 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     const microW = header.micro
       ? measureWorldOverlayText(ctx, header.micro, NATIVE_CARD_STYLE.fontMicro)
       : 0;
+    // A chip whose text runs (an age) is sized by its widest form
+    // (`statusSizer`), so the card keeps one width while it counts.
     const chipW = header.chip
       ? Math.ceil(
-          measureWorldOverlayText(ctx, header.chip, NATIVE_CARD_STYLE.fontChip),
+          Math.max(
+            measureWorldOverlayText(
+              ctx,
+              header.chip,
+              NATIVE_CARD_STYLE.fontChip,
+            ),
+            entry?.statusSizer
+              ? measureWorldOverlayText(
+                  ctx,
+                  entry.statusSizer,
+                  NATIVE_CARD_STYLE.fontChip,
+                )
+              : 0,
+          ),
         ) +
         NATIVE_CARD_STYLE.chipPadX * 2
       : 0;
@@ -577,7 +592,11 @@ export function measureOverlayEntry(ctx, entry, out = createOverlayLayout()) {
     out.dividerH = details.length > 0 ? NATIVE_CARD_STYLE.dividerHeight : 0;
     out.thumbW = 0;
     out.thumbH = 0;
-    const naturalW = Math.ceil(Math.max(headerW, detailWidth)) + out.padX * 2;
+    // The chip may take at most CHIP_SHARE of the content width, so the card
+    // grows until its chip ("SIGNAL LOST", "IL Y A 59 MIN") reads whole.
+    const naturalW =
+      Math.ceil(Math.max(headerW, detailWidth, chipW / CHIP_SHARE)) +
+      out.padX * 2;
     const minW = details.length > 0 ? NATIVE_CARD_STYLE.minWidth : 24;
     out.w = Math.max(minW, Math.min(NATIVE_CARD_STYLE.maxWidth, naturalW));
     out.h =
@@ -1497,7 +1516,7 @@ export function paintNativeCard(
         NATIVE_CARD_STYLE.fontChip,
       );
       const chipW = Math.min(
-        contentW * 0.48,
+        contentW * CHIP_SHARE,
         Math.ceil(chipTextW) + NATIVE_CARD_STYLE.chipPadX * 2,
       );
       const chipH = NATIVE_CARD_STYLE.chipHeight;
@@ -1803,7 +1822,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1 / paintScale;
     ctx.stroke();
-    ctx.fillStyle = '#06130b';
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
     ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1820,7 +1839,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
   ctx.fill();
   if (glassWeight > 0.04) {
     ctx.globalAlpha = alpha * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
     ctx.globalAlpha = alpha * 0.24 * glassWeight;
     ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
@@ -1881,7 +1900,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
   if (typeof ctx.strokeText === 'function') {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2 / paintScale;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
     ctx.globalAlpha = alpha * 0.78;
     ctx.strokeText(text, textX, baseline);
   }
@@ -1933,7 +1952,7 @@ export function paintGlassCard(ctx, entry, placement, alpha = 1) {
   ctx.fill();
   if (glassWeight > 0.04) {
     ctx.globalAlpha = alpha * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
   }
   ctx.globalAlpha = alpha * (0.14 + 0.2 * glassWeight);
@@ -1973,7 +1992,7 @@ export function paintGlassCard(ctx, entry, placement, alpha = 1) {
   if (canStroke) {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.0 / paintScale;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -2021,7 +2040,7 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = '#06130b';
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
   } else {
     drawCardChrome(ctx, entry, placement, false);
     ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
@@ -2356,7 +2375,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     ctx.moveTo(leadFromX, leadFromY);
     ctx.lineTo(tickEndX, tickEndY);
     ctx.globalAlpha = alpha * 0.28;
-    ctx.strokeStyle = '#05080C';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.shelfCasingColor;
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
@@ -2367,14 +2386,14 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
 
     ctx.globalAlpha = alpha;
     ctx.beginPath();
-    roundedRectPath(ctx, x, y, w, h, 2);
+    roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
     ctx.fillStyle = callout.accent;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(3, 8, 12, 0.55)';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.emphasisStroke;
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    ctx.fillStyle = '#05080C';
+    ctx.fillStyle = NATIVE_CARD_STYLE.emphasisInk;
     ctx.font = callout.font;
     if (callout.primary)
       ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
@@ -2394,7 +2413,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   const plateScale = callout.plateScale ?? 1;
   ctx.globalAlpha = alpha * plateScale;
   ctx.beginPath();
-  roundedRectPath(ctx, x, y, w, h, 2);
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
   ctx.fillStyle = callout.plate;
   ctx.fill();
 
@@ -2402,11 +2421,11 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     // Deepen smoked-glass density close-in (scales cleanly with plateScale so
     // sky-backdrop labels keep their airy feather).
     ctx.globalAlpha = alpha * plateScale * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
 
     ctx.globalAlpha = alpha * 0.34 * glassWeight;
-    ctx.strokeStyle = '#e8f4ff';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
     ctx.lineWidth = 1;
     ctx.stroke();
   }
@@ -2442,7 +2461,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (canStrokeText) {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
   }
   ctx.font = callout.font;
   if (callout.primary) {

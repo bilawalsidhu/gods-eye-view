@@ -16,6 +16,7 @@ import {
   MOBILE_SHELL_MEDIA_QUERY,
   sheetForPanelId,
 } from './mobileShell.js';
+import { createFollowAboveSheet } from './followAboveSheet.js';
 import { VisualSettings } from './visualSettings.js';
 import { NavigationController } from './navigationController.js';
 import { ShareRestoration } from './shareRestoration.js';
@@ -92,6 +93,7 @@ import { useHudStore } from './stores/hud.js';
 import { useDisplayStore } from './stores/display.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { useLocaleStore } from './stores/locale.js';
+import { useThemePickerStore } from './stores/themePicker.js';
 import { useLocationStore } from './stores/location.js';
 import { useOmnibarStore } from './stores/omnibar.js';
 import { useEntityCardStore } from './stores/entityCard.js';
@@ -123,11 +125,15 @@ export class StyleManager extends ShellFacade {
    * @param {object} [options]
    * @param {boolean} [options.localePicker=true] - false removes the language
    *   picker, for a host that offers its own language choice.
+   * @param {boolean} [options.themePicker=true] - false removes the color
+   *   theme picker, for a host that offers the themes elsewhere.
    * @param {{lon: number, lat: number, height: number, heading?: number,
    *   pitch?: number}|null} [options.homeView] - where the title's logo goes
    *   back to (degrees): the view the app started from.
    * @param {string[]} [options.startLayers] - the layers a bare address (one
    *   that carries no link) starts with; none by default.
+   * @param {() => boolean} [options.keepClearedStartLayers] - whether the
+   *   start layers the user switched off stay off on a bare address.
    * @param {?Function} [options.entityLookup] - the host's lookup of things
    *   anywhere for the search box (createApplicationControls in
    *   src/app/controls.js).
@@ -142,8 +148,10 @@ export class StyleManager extends ShellFacade {
       requestServices,
       initialShareCode = null,
       localePicker = true,
+      themePicker = true,
       homeView = null,
       startLayers = [],
+      keepClearedStartLayers,
     } = {},
   ) {
     super();
@@ -153,6 +161,7 @@ export class StyleManager extends ShellFacade {
     const creditAirports = () =>
       registerDynamicCredit(this.viewer, OURAIRPORTS_CREDIT);
     this._localePickerEnabled = localePicker;
+    this._themePickerEnabled = themePicker;
     const {
       IntelHUD,
       trackHudCursor,
@@ -283,6 +292,12 @@ export class StyleManager extends ShellFacade {
       getDataManager: () => this._dataManager,
       pinia,
       pickWorld: services.pickWorldFromScreen,
+      pickWorldAsync: services.pickWorldFromScreenAsync,
+      groundFloors: {
+        cachedGroundFloor: services.cachedGroundFloor,
+        warmGroundFloor: services.warmGroundFloor,
+        resolveGroundFloorCells: services.resolveGroundFloorCells,
+      },
       manualCameraInputCount: services.manualCameraInputCount,
       navigationGeneration: () => this._navigationGeneration,
       regionalBrief: services.fetchRegionalBrief,
@@ -363,6 +378,7 @@ export class StyleManager extends ShellFacade {
         );
       },
       startLayers,
+      keepClearedStartLayers,
     });
 
     this._visualSettings = new VisualSettings({
@@ -784,6 +800,7 @@ export class StyleManager extends ShellFacade {
         _setHudStyle: (...args) => this._setHudStyle(...args),
         _setCyberSonarEnabled: (...args) => this._setCyberSonarEnabled(...args),
         _setCyberSonarSetting: (...args) => this._setCyberSonarSetting(...args),
+        _resetCyberSonar: () => this._visualSettings._resetCyberSonar(),
         _setDetectionDensity: (...args) => this._setDetectionDensity(...args),
         _setDetectionAllocation: (...args) =>
           this._setDetectionAllocation(...args),
@@ -958,6 +975,9 @@ export class StyleManager extends ShellFacade {
     this._lifetime.own(
       onLocaleChange(() => nextTick(() => this._sizeDisplayLabelColumn())),
     );
+    // The color theme picker stands beside it, unless the host has its own.
+    if (this._themePickerEnabled)
+      useThemePickerStore(applicationPinia()).shown = true;
     // A host that offers its own language choice shows no picker.
     if (this._localePickerEnabled === false) return;
     this._publishLocalePicker();
@@ -1028,7 +1048,9 @@ export class StyleManager extends ShellFacade {
    * @returns {void}
    */
   _initMobileShell() {
+    const followAboveSheet = createFollowAboveSheet(this.viewer);
     this._mobileShell = initMobileShell({
+      onSheetCover: followAboveSheet.setCover,
       setPanelCollapsed: (panelId, collapsed, options) =>
         this._panelChrome.setPanelCollapsed(panelId, collapsed, options),
       readPanel: (panel) => this._panelChrome._shownPanel(panel),
@@ -1074,6 +1096,27 @@ export class StyleManager extends ShellFacade {
       onError: (message) => this._showToast(message),
     });
     displayStore.connectMapSource(this._mapSourceControls);
+  }
+
+  /**
+   * Re-reads map source availability and refreshes the map source picker UI.
+   * @returns {void}
+   */
+  refreshMapSources() {
+    this._mapSourceControls?.refresh?.();
+  }
+
+  /**
+   * Switches the active map/globe source stack directly through the map source controls.
+   * Unlike `setMapStack`, this delegates straight to the map controller without pre-rejecting
+   * stacks that are askable via fallback.
+   * @param {string} stackId - Map stack id.
+   * @param {object} [options]
+   * @param {boolean} [options.syncShare=true] - Whether to update the share link.
+   * @returns {Promise<object|null|undefined>}
+   */
+  selectMapStack(stackId, { syncShare = true } = {}) {
+    return this._setMapStack(stackId, { syncShare });
   }
 
   /**
@@ -1524,9 +1567,8 @@ export class StyleManager extends ShellFacade {
     document.body.classList.toggle('ui-clean-view', shouldEnable);
     // Leaving clean view shows the panels again: repaint what they owe first.
     if (!shouldEnable) flushAllPanelContent();
-    if (this._cleanViewBtn) {
-      this._cleanViewBtn.classList.toggle('active', shouldEnable);
-    }
+    // The Visual panel's Clean UI toggle shows the state.
+    useDisplayStore(applicationPinia()).publishCleanView(shouldEnable);
     this._scheduleLeftPanelLayout();
   }
 
@@ -1595,11 +1637,31 @@ export class StyleManager extends ShellFacade {
   }
 
   /**
+   * Suspends detection for `reason`: nothing of it is solved, painted or
+   * drawn until `resumeDetection(reason)`, whatever else resumes it: for a
+   * while the world overlay (detection's boxes and labels) is hidden.
+   * @param {string} reason
+   */
+  suspendDetection(reason) {
+    this.services.suspendDetection(reason);
+  }
+
+  /**
+   * Resumes detection after `suspendDetection(reason)`.
+   * @param {string} reason
+   */
+  resumeDetection(reason) {
+    this.services.resumeDetection(reason);
+  }
+
+  /**
    * Switches the basemap stack and reports whether the switch landed.
    * @param {string} stackId - One of mapStackController.getStacks() ids.
+   * @param {object} [options]
+   * @param {boolean} [options.syncShare=true] - Whether to update the share link.
    * @returns {Promise<{ok: boolean, activeStack?: string, error?: string|null, available?: string[]}>}
    */
-  async setMapStack(stackId) {
+  async setMapStack(stackId, { syncShare = true } = {}) {
     if (!this.mapStackController) {
       return { ok: false, error: 'Map stack controller unavailable' };
     }
@@ -1622,7 +1684,7 @@ export class StyleManager extends ShellFacade {
         activeStack: this.mapStackController.getActiveId(),
       };
     }
-    await this._setMapStack(stackId);
+    await this._setMapStack(stackId, { syncShare });
     const state = this.mapStackController.getState();
     const landed = state.activeId === stackId;
     return {
@@ -1719,11 +1781,26 @@ export class StyleManager extends ShellFacade {
    * @returns {object} Current style/stack/HUD/detection/post-processing state.
    */
   getControlState() {
+    const hudEl = globalThis.document?.getElementById?.('intel-hud');
+    const hudStyle =
+      hudEl?.ownerDocument?.defaultView?.getComputedStyle?.(hudEl);
+    const hudObscured = hudEl?.classList?.contains?.('active')
+      ? hudStyle?.visibility === 'hidden'
+      : Boolean(
+          hudEl?.ownerDocument?.body?.classList?.contains?.('stories-mode'),
+        );
+    const hudDisplayed =
+      !!hudEl &&
+      !!this.hud?.visible &&
+      this.hud?.displayed !== false &&
+      hudStyle?.display !== 'none' &&
+      !hudObscured;
     return {
       style: this.activeStyle || 'normal',
       mapStack: this.mapStackController?.getActiveId?.() || null,
       hud: {
         visible: !!this.hud?.visible,
+        displayed: hudDisplayed,
         layout: this.hud?.getVariant?.() || null,
         style: this.hud?.getHudStyle?.() || null,
         sonar: getCyberSonarControlState(globalThis.document, {
@@ -2090,6 +2167,7 @@ export class StyleManager extends ShellFacade {
     this._locationNavigation.destroy();
     this._lifetime.destroy();
     useLocaleStore(applicationPinia()).publishPicker(null);
+    useThemePickerStore(applicationPinia()).shown = false;
     this._recording.destroy();
     this._mobileShell?.destroy();
     this._panelNavigation?.destroy();

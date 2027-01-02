@@ -279,3 +279,47 @@ test('putMany forwards optional draw write options to drawSet.upsert', () => {
   assert.deepEqual(calls[1][0], [b]);
   assert.deepEqual(calls[1][1], { requestRender: false });
 });
+
+test('a replaced item is read with its own motion, and a removed one not at all', () => {
+  const book = createIconBook(null);
+  const first = mover();
+  book.put(first);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(first, T0 + 5000),
+  );
+  const second = mover({ motion: { kind: 'hold', courseDeg: 0 }, pos: A });
+  book.put(second);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(second, T0 + 5000),
+  );
+  // The same item with a new position object.
+  const moved = { ...second, pos: { x: A.x + 10, y: A.y, z: A.z } };
+  book.put(moved);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(moved, T0 + 5000),
+  );
+  book.remove('a');
+  assert.equal(book.position('a', T0 + 5000), null);
+  book.put(first);
+  assert.deepEqual(
+    book.position('a', T0 + 5000),
+    iconPosition(first, T0 + 5000),
+  );
+});
+
+test('a standing icon is read where its position now is, written in place', () => {
+  for (const capabilities of [null, new Set()]) {
+    const book = createIconBook(null, { capabilities });
+    const pos = { x: A.x, y: A.y, z: A.z };
+    book.put(mover({ motion: { kind: 'hold', courseDeg: 0 }, pos }));
+    assert.equal(book.position('a', T0).x, A.x);
+    pos.x = A.x + 100;
+    assert.equal(book.position('a', T0).x, A.x + 100);
+    book.put({ ...book.item('a') });
+    pos.x = A.x + 200;
+    assert.equal(book.position('a', T0).x, A.x + 200);
+  }
+});

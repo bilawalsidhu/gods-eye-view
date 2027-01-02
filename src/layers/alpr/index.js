@@ -480,7 +480,7 @@ export function createAlprCamerasLayer({
   const alprCamerasLayer = {
     id: LAYER_ID,
     name: 'ALPR Cameras',
-    icon: '📷',
+    icon: 'photo_camera',
     /** The row's swatch: the colour the cameras are drawn in. */
     getMapSwatch: () => [
       {
@@ -629,7 +629,7 @@ export function createAlprCamerasLayer({
         chips: [
           {
             id: 'find-camera',
-            label: t('SHOW NEAREST'),
+            label: t('Show nearest'),
             title: isFollowing(state.viewer)
               ? t(
                   'Stop following the current object before navigating to a camera',
@@ -838,6 +838,9 @@ export function createAlprCamerasLayer({
         noCoverage: Boolean(state.noCoverage),
         lastUpdate: state.lastUpdate,
         stale: state.stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(state.stale && { dataAt: null }),
         saturated: state.saturated || state.renderSaturated,
         partial: state.partial,
         renderRevision: state.renderRevision,

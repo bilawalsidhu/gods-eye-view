@@ -22,6 +22,7 @@ import {
 /** Where an area came from, as the model and the panel name it. */
 export const AREA_SOURCES = Object.freeze([
   'natural-earth',
+  'geoboundaries',
   'us-census',
   'wof',
   'datasf',
@@ -30,6 +31,7 @@ export const AREA_SOURCES = Object.freeze([
   'annotation',
   'drawn',
   'approximate',
+  'flight-time',
 ]);
 
 /** Levels a resolved area can have. */
@@ -64,6 +66,10 @@ export function createAreaStore({
   /** query key → areaId, for cached resolutions. */
   const queries = new Map();
   let seq = 0;
+  // Handles without a source name carry a mark of this store, so one kept
+  // from an earlier page load (a restored outline) never names an area found
+  // after it: it is simply unknown here.
+  const load = Math.random().toString(36).slice(2, 6);
 
   function forgetRecordQueries(areaId) {
     for (const [key, queried] of queries)
@@ -106,7 +112,7 @@ export function createAreaStore({
     if (!prepared) return null;
     const areaId = input.sourceId
       ? String(input.sourceId)
-      : `area-${(seq += 1)}`;
+      : `area-${load}-${(seq += 1)}`;
     const counts = multiPolygonCounts(geometry);
     const record = Object.freeze({
       areaId,

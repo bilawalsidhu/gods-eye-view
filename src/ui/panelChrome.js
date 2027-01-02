@@ -1,9 +1,11 @@
+import { nextTick } from 'vue';
 import { prefersCollapsed, readPanelState } from './rail/panelState.js';
 import { usePanelChromeStore } from './stores/panelChrome.js';
 import { applicationPinia } from './vueRuntime.js';
 import { PanelPositionControls } from './panelPositionControls.js';
 import { PanelLayoutController } from './panelLayoutController.js';
 import { flushPanelContent } from './rail/panelContent.js';
+import { uncoverStartPanels } from './coveredStartPanels.js';
 import {
   bindPanelDisclosure,
   collapsePanelOnEscape,
@@ -31,6 +33,11 @@ const COCKPIT_ENTRY_COLLAPSE_PANEL_IDS = Object.freeze([
 ]);
 
 /** Own panel disclosure, docking, persistence and Cockpit rail restoration. */
+/** Show a panel asked for while chat covers it. */
+function uncoverIfStartPanel(panelEl) {
+  if (panelEl?.closest?.('#left-panel-stack')) uncoverStartPanels();
+}
+
 export class PanelChrome {
   /**
    * Whether another left panel Cockpit keeps is open, or only folded aside
@@ -76,7 +83,14 @@ export class PanelChrome {
     this._chromeStore = store;
     this._chromeToken = store.connect({
       toggle: (panelId) => this._togglePanel(panelId),
-      reveal: (panelId) => this._revealPanel?.(panelId),
+      close: (panelId) => {
+        if (this._disposed || !this._disclosurePanelIds?.has(panelId)) return;
+        this.setPanelCollapsed(panelId, true, { explicit: true });
+      },
+      reveal: (panelId) => {
+        uncoverIfStartPanel(document.getElementById(panelId));
+        this._revealPanel?.(panelId);
+      },
     });
     this._cockpitPanelRestore = null;
     this._cockpitContextCollapsedForDataPanel = false;
@@ -96,6 +110,10 @@ export class PanelChrome {
         this._displayPortalScrollRestoreOwner === 'standard'
           ? this._standardDisplayScrollTop
           : this._ppToggles?.scrollTop || 0,
+      standFocus: (panelId) =>
+        void nextTick(() =>
+          this._railFocusStand(panelId)?.focus({ preventScroll: true }),
+        ),
     });
   }
   get hud() {
@@ -166,6 +184,13 @@ export class PanelChrome {
     if (this._disposed || !this._disclosurePanelIds?.has(panelId)) return;
     const panel = document.getElementById(panelId);
     if (!panel) return;
+    // Open under chat: the person asked to see it, not to close it.
+    if (
+      !this._shownPanel(panel).collapsed &&
+      panel.closest?.('#left-panel-stack') &&
+      uncoverStartPanels()
+    )
+      return;
     // Opening a panel folds others too (the side accordion, Cockpit's
     // Contact card): note which open ones hold the focus.
     const focused = document.activeElement;
@@ -302,6 +327,7 @@ export class PanelChrome {
       restore = false,
       persist = true,
       syncShare = true,
+      uncover = true,
     } = {},
   ) {
     const panelEl = document.getElementById(panelId);
@@ -309,6 +335,8 @@ export class PanelChrome {
     if (explicit && !restore)
       this.shareLinkManager?.claimRestoreLane?.('panel', panelId);
     const nextCollapsed = Boolean(collapsed);
+    // Asked for while chat covers it, even if open already: show it.
+    if (uncover && !restore && !nextCollapsed) uncoverIfStartPanel(panelEl);
     const wasAutoCollapsed = Boolean(this._shownPanel(panelEl).auto);
     // One panel is open per desktop side: opening a side panel, whether the
     // user asked or a feature revealed it, owns the whole accordion,
@@ -338,6 +366,14 @@ export class PanelChrome {
         }
       }
     }
+    if (
+      !restore &&
+      !nextCollapsed &&
+      sideStack &&
+      // The phone shell borrows panels for its sheets.
+      !document.body?.classList?.contains('mobile-shell')
+    )
+      this._panelLayout.latestStack = sideStack;
     const leftOwnerPanel = this._leftPanelStack?.contains(panelEl)
       ? panelEl
       : null;
@@ -444,13 +480,16 @@ export class PanelChrome {
     // panels once on entry; NEXT/PREVIOUS never reaches this callback, so
     // panels the operator opens while already inside remain untouched.
     this._cockpitPanelRestore = new Map();
+    this._cockpitLatestStack = this._panelLayout.latestStack;
     this._cockpitContextCollapsedForDataPanel = false;
     for (const panelId of COCKPIT_ENTRY_COLLAPSE_PANEL_IDS) {
       const panel = document.getElementById(panelId);
       if (panel) {
         this._cockpitPanelRestore.set(
           panelId,
-          this._shownPanel(panel).collapsed,
+          // One folded for want of room is still the person's open panel.
+          this._shownPanel(panel).collapsed &&
+            !this._panelLayout.foldedForRoom(panel),
         );
       }
       this.setPanelCollapsed(panelId, true, {
@@ -472,6 +511,7 @@ export class PanelChrome {
         syncShare: false,
       });
     }
+    this._panelLayout.latestStack = this._cockpitLatestStack;
   }
   destroy() {
     if (this._disposed) return;

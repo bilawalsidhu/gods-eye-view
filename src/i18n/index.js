@@ -3,7 +3,7 @@
 //   t('Save keys')                                   → 'Сохранить ключи'
 //   t('Cleared {name}', { name })                    → named interpolation
 //   tn(count, '{count} camera', '{count} cameras')   → plural by Intl.PluralRules
-//   t('CLEAR', { context: 'action' })                → same English, own entry
+//   t('Clear', { context: 'action' })                → same English, own entry
 //   msg('Live Flights')                              → marks a string kept in data
 //                                                      for a later t(); returns it as is
 //
@@ -219,6 +219,21 @@ function warnMissing(text) {
 
 const PLACEHOLDER_PATTERN = /\{([A-Za-z0-9_]+)\}/g;
 
+/** Drop unpaired U+2066–U+2069 so a value cannot end or extend the isolate around it; balanced pairs (nested translations) stay. */
+function pairedIsolates(value) {
+  if (!/[\u2066-\u2069]/.test(value)) return value;
+  const chars = [...value];
+  const open = [];
+  const paired = new Set();
+  chars.forEach((ch, i) => {
+    if (ch >= '\u2066' && ch <= '\u2068') open.push(i);
+    else if (ch === '\u2069' && open.length) paired.add(open.pop()).add(i);
+  });
+  return chars
+    .filter((ch, i) => paired.has(i) || ch < '\u2066' || ch > '\u2069')
+    .join('');
+}
+
 /** Named {placeholder} interpolation. Unknown names stay literal so a gap
  * stays visible instead of silently vanishing. */
 function interpolate(pattern, values) {
@@ -227,7 +242,7 @@ function interpolate(pattern, values) {
   // English name keeps its own order instead of mixing with the sentence.
   return pattern.replace(PLACEHOLDER_PATTERN, (literal, name) => {
     if (!Object.hasOwn(values, name)) return literal;
-    const value = String(values[name]);
+    const value = pairedIsolates(String(values[name]));
     return value === '' ? value : isolate(value);
   });
 }
@@ -327,8 +342,8 @@ function catalogEntry(text) {
  * Translate English source text into the active locale.
  * @param {string} text English text, e.g. 'Hold Space to talk'
  * @param {object} [values] Named interpolation values. `context` tells
- *   apart identical English with different meanings: t('CLEAR', { context:
- *   'action' }) is the catalog entry "action|CLEAR"; English is unchanged.
+ *   apart identical English with different meanings: t('Clear', { context:
+ *   'action' }) is the catalog entry "action|Clear"; English is unchanged.
  * @returns {string}
  */
 export function t(text, values) {
@@ -389,6 +404,14 @@ export function msg(text) {
   return text;
 }
 
+/**
+ * Mark a count-dependent message stored in data and worded later with
+ * tn(): `{text, one, count, values}`, `text` the English plural.
+ */
+export function msgn(count, one, other, values) {
+  return { text: other, one, count, values };
+}
+
 const pluralRulesCache = new Map();
 
 function pluralRules(locale) {
@@ -425,6 +448,18 @@ export function formatList(items, options = { type: 'conjunction' }) {
   return cachedFormatter('list', Intl.ListFormat, options).format(items);
 }
 
+/**
+ * A word or phrase written in capitals (STALE, ENABLING) as a sentence writes
+ * it, by the active language's own casing: "Stale". A chip shows a status
+ * word this way.
+ * @param {string} text
+ */
+export function sentenceCase(text) {
+  const locale = getLocale();
+  const lower = String(text).toLocaleLowerCase(locale);
+  return lower.charAt(0).toLocaleUpperCase(locale) + lower.slice(1);
+}
+
 /** Locale-aware number formatting (Intl.NumberFormat). */
 export function formatNumber(value, options) {
   return cachedFormatter('number', Intl.NumberFormat, options).format(value);
@@ -433,6 +468,13 @@ export function formatNumber(value, options) {
 /** Locale-aware date/time formatting (Intl.DateTimeFormat). */
 export function formatDate(value, options) {
   return cachedFormatter('date', Intl.DateTimeFormat, options).format(value);
+}
+
+/** The page's time zone at a time, as its language writes it: "UTC", "GMT+1". */
+export function formatTimeZone(value) {
+  return cachedFormatter('date', Intl.DateTimeFormat, { timeZoneName: 'short' })
+    .formatToParts(value)
+    .find((part) => part.type === 'timeZoneName').value;
 }
 
 const UTC_STAMP = Object.freeze({

@@ -12,12 +12,13 @@ export function filtersOf(provider) {
  * @typedef {object} StreetLevelProvider
  * @property {string} id            Stable id, e.g. 'mapillary'; also the share-link option key.
  * @property {string} name          Human name for captions, e.g. 'Mapillary'.
- * @property {string} label         Chip text and link label, e.g. 'MAPILLARY'.
+ * @property {string} label         Chip text and link label, e.g. 'Mapillary'.
  * @property {string|null} requiresKeyId  Key-setup id the provider needs, or null when keyless.
  * @property {string} pickPrefix    Every primitive id the provider creates starts with it.
  * @property {{coverage: string}} colors   The source's one colour, from policy.js PROVIDER_COLORS.
  * @property {{html: string}} credit   On-globe attribution while the provider is active.
  * @property {boolean} [groundClick]   No coverage: a ground click at street zoom opens its nearest image.
+ * @property {boolean} [openOnGroundClick]   Coverage, and a ground click at street zoom opens its nearest image too; nothing else that `groundClick` changes.
  * @property {string} [requiresMapStack]   Usable only on this map stack.
  * @property {boolean} [defaultOn]     Default true; the first that defaults on is lit.
  * @property {boolean} [billedPerImage]   Every image load costs the key's owner: a link never opens one without a click.

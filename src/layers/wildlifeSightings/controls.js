@@ -3,7 +3,6 @@ import { t, tn, formatNumber, translateKnown } from '../../i18n/index.js';
 import { msg } from '../../i18n/marker.js';
 import { translateFeedError } from '../../ui/statusText.js';
 import { wildlifeIconicGroup } from './model.js';
-import { formatAge } from '../../data/ageFormat.js';
 import { isRecentWildlifeSighting } from './records.js';
 import { wildlifeEyeHeight } from './view.js';
 import {
@@ -108,7 +107,7 @@ export function createControls({ state, services, parts }) {
   const methods = {
     id: 'wildlife-sightings',
     name: 'Wildlife Sightings',
-    icon: '🦉',
+    icon: 'pets',
     source: 'iNaturalist',
     updateInterval: WILDLIFE_UPDATE_INTERVAL_MS,
 
@@ -166,7 +165,7 @@ export function createControls({ state, services, parts }) {
         chip({
           id: WILDLIFE_CONFIRMED_CHIP_ID,
           // The sightings, plural; a launch landing is CONFIRMED alone.
-          label: t('CONFIRMED', { context: 'sightings filter' }),
+          label: t('Confirmed', { context: 'sightings filter' }),
           title: t('Show only community-confirmed (research-grade) sightings'),
           params: {
             confirmed: confirmedFailed ? state.confirmed : !state.confirmed,
@@ -177,7 +176,12 @@ export function createControls({ state, services, parts }) {
         ...TAXA_PRESETS.map((preset) =>
           chip({
             id: preset.id,
-            label: translateKnown(preset.label),
+            // "All" agrees with the taxa it stands for in languages with
+            // gender, so it is not the "All" of other lists.
+            label:
+              preset.value === 'all'
+                ? t('All', { context: 'sightings filter' })
+                : translateKnown(preset.label),
             title: translateKnown(preset.title),
             params: { taxa: preset.value },
             key: 'taxa',
@@ -277,9 +281,6 @@ export function createControls({ state, services, parts }) {
         (grid ? (state.gridTotal ?? 0) : state.renderedRows.length);
       const loading = state.loading && !state.lastUpdate;
       const refreshing = state.loading && !!state.lastUpdate;
-      const age = state.lastUpdate
-        ? formatAge(services.now() - state.lastUpdate)
-        : '';
       const minutes = state.lastUpdate
         ? Math.max(0, (services.now() - state.lastUpdate) / 60_000)
         : 0;
@@ -311,7 +312,8 @@ export function createControls({ state, services, parts }) {
           : refreshing
             ? t('refreshing...')
             : state.stale
-              ? t('STALE · cached {age}', { age })
+              ? // The row's age says how old cached sightings are.
+                ''
               : state.lastUpdate
                 ? t('LIVE · updated {age}', { age: liveAge })
                 : '',

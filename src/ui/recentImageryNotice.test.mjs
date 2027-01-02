@@ -75,7 +75,7 @@ for (const locale of ['es', 'ru']) {
 test('runWording: a run’s Esri notes name Remove, translated like the layer’s', () => {
   const notes = [
     'Imagery on Esri · Google 3D returns when cleared',
-    'Imagery stays on Esri · CLEAR to use Google 3D',
+    'Imagery stays on Esri · Clear to use Google 3D',
   ];
   assert.deepEqual(notes.map(runWording), [
     'Imagery on Esri · Google 3D returns on Remove',
@@ -136,6 +136,20 @@ test('clearDayNote: an older clear day says how old', () => {
       }),
     ),
     'newest clear day · 31 days ago',
+  );
+});
+
+test('clearDayNote: one day and one look-back day take the singular', () => {
+  setLocale('en');
+  assert.equal(
+    clearDayNote(
+      noteSnapshot({ reason: 'clear', day: '2026-12-05', older: true }),
+    ),
+    'newest clear day · 1 day ago',
+  );
+  assert.equal(
+    clearDayNote(noteSnapshot({ lookback: { state: 'done', days: 1 } })),
+    'no clear day in 1 day · newest shown, 43% cloud',
   );
 });
 

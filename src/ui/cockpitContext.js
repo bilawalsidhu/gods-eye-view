@@ -2,7 +2,8 @@
 import { installationDisplayName } from '../layers/installations/classLabel.js';
 import { fromDegrees, toLonLatH } from '../geo/index.js';
 import { formatNumber, t, tn } from '../i18n/index.js';
-import { sourceStatusLabel } from './layerNames.js';
+import { sourceLabel, sourceStatusLabel } from './layerNames.js';
+import { sourceAgeText } from './dataAge.js';
 import { unitLabel } from './unitLabels.js';
 import { createContextState } from './cockpitContextState.js';
 import {
@@ -269,7 +270,12 @@ export function updateContext(info, heading) {
     if (shown) {
       shown.count = cohort.count === null ? '?' : String(cohort.count);
       shown.unknown = cohort.relationship === 'UNKNOWN';
-      shown.source = sourceStatusLabel(cohort.source, cohort.sourceStatus);
+      // The tile is narrow and cuts its end: data that stopped updating
+      // leads with its age, so the age is what stays.
+      shown.source =
+        cohort.sourceStatus === 'stale'
+          ? `${sourceAgeText(cohort.sourceDataAt, cohort.sourceAtMs) || t('Cached')} · ${sourceLabel(cohort.source)}`
+          : sourceStatusLabel(cohort.source, cohort.sourceStatus);
     }
     if (cohort.count === null) unknownCount += 1;
     for (const item of cohort.nearest) nearest.push({ ...item, cohort });

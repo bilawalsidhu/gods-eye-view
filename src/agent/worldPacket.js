@@ -1,6 +1,7 @@
 import { findCamera } from '../render/rendererOf.js';
 import {
   feedProvenanceEnvelope,
+  layerItemCount,
   layerSnapshot,
   layerSnapshots,
 } from '../data/layerSnapshot.js';
@@ -152,11 +153,15 @@ export function getWorldPacket(options = {}) {
         id: layer.id,
         name: layer.name,
         enabled: layer.enabled,
-        count: layer.stats?.count || 0,
+        count: layerItemCount(layer.stats),
         error: layer.stats?.error || null,
         feedState: snapshot.feedState,
         source: snapshot.source,
         lastUpdate: snapshot.lastUpdate,
+        // How old data that stopped updating is, for the spoken answer.
+        ...(snapshot.feedState === 'stale' && Number.isFinite(snapshot.ageSec)
+          ? { ageSec: snapshot.ageSec }
+          : {}),
       };
     }),
     feedProvenance: feedProvenanceEnvelope(

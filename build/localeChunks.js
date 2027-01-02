@@ -33,7 +33,7 @@ export function shippedCatalogLocales(dir = LOCALES_DIR) {
  * share a chunk, and shipped catalogs with no chunk when the translator is in
  * the bundle.
  * @param {Record<string, {type: string, fileName: string, isEntry?: boolean,
- *   imports?: string[], modules?: Record<string, unknown>}>} bundle Rollup's
+ *   imports?: string[], modules?: Record<string, unknown>}>} bundle Rolldown's
  *   output bundle.
  * @param {readonly string[]} [locales] Shipped catalog locales.
  * @returns {string[]} One sentence per problem; empty when all is well.
@@ -86,12 +86,34 @@ export function localeChunksPlugin() {
     name: 'locale-chunks',
     apply: 'build',
     generateBundle(outputOptions, bundle) {
-      if (outputOptions.inlineDynamicImports) return;
+      if (outputOptions.codeSplitting === false) return;
       const problems = localeChunkProblems(bundle);
       if (problems.length)
         this.error(
           `Translation catalogs must load only when their locale is chosen:\n- ${problems.join('\n- ')}`,
         );
+    },
+  };
+}
+
+// Match only the translator's catalog imports. The attribute may wrap, use
+// either quote style or have a trailing comma.
+const CATALOG_IMPORT =
+  /(\bimport\s*\(\s*['"]\.\/locales\/[\w-]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*,?\s*\}\s*,?\s*\}\s*,?\s*\)/g;
+
+/**
+ * In dev, load a catalog as the module Vite makes of it. Vite's dev server
+ * answers a JSON import with JavaScript, which a browser refuses for an import
+ * that says `type: 'json'`, so no language but English would load. A build and
+ * Node keep the attribute.
+ */
+export function devCatalogsPlugin() {
+  return {
+    name: 'dev-catalogs',
+    apply: 'serve',
+    transform(code, id) {
+      if (!I18N_ID.test(id)) return null;
+      return { code: code.replace(CATALOG_IMPORT, '$1)'), map: null };
     },
   };
 }

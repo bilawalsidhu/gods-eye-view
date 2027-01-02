@@ -290,7 +290,7 @@ try {
   let state = await layerState();
   check(
     'the row guides the operator before anything is placed',
-    /SET A/.test(state.stats.coverage || ''),
+    /Set A/.test(state.stats.coverage || ''),
     state.stats.coverage,
   );
 
@@ -306,12 +306,12 @@ try {
     const html = document.body.innerHTML;
     const open = /Data provided by/i.test(text);
     const entry = [...document.querySelectorAll('li')].find((node) =>
-      /OSRM on the FOSSGIS servers/i.test(node.textContent),
+      /Valhalla on the FOSSGIS server/i.test(node.textContent),
     );
     entry?.scrollIntoView({ block: 'center' });
     return {
       open,
-      routing: /OSRM on the FOSSGIS servers/i.test(text),
+      routing: /Valhalla on the FOSSGIS server/i.test(text),
       osm: /OpenStreetMap contributors/i.test(text),
       fixTheMap: /openstreetmap\.org\/fixthemap/.test(html),
     };
@@ -347,7 +347,7 @@ try {
   );
   check(
     'the armed chip tells the operator to click the map',
-    state.chips.find((chip) => chip.id === 'set-a')?.label === 'CLICK MAP',
+    state.chips.find((chip) => chip.id === 'set-a')?.label === 'Click map',
   );
 
   let at = await screenAt(FERRY.lat, FERRY.lon);

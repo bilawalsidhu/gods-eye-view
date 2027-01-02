@@ -29,6 +29,8 @@ import {
 } from '../layers/directions/index.js';
 import { createDirectionsSource } from '../layers/directions/source.js';
 import { createApplicationDirections } from '../app/layers/directions.js';
+import { createSurfaceServices } from '../app/surfaceServices.js';
+import * as terrain from './terrainHeights.js';
 import { GROUND_FLOOR_LIFT_M } from './groundFloor.js';
 import { isOwnedByOtherLayer, setClickCardHitTest } from './pickRegistry.js';
 import { fakeInput } from '../input/testDoubles.mjs';
@@ -59,6 +61,7 @@ import { SPRITE_LAYER_ORDER } from './spriteOrder.js';
 /** The instance under test; each ownership fixture builds a fresh one. */
 let directionsLayer = createApplicationDirections({
   source: createDirectionsSource(),
+  surface: { terrain },
 });
 
 const idle = {
@@ -178,14 +181,14 @@ test('row chips: modes, arming, and command availability follow the state', () =
     'clear',
   ]);
   assert.equal(chips.find((c) => c.id === 'mode-car').active, true);
-  assert.equal(chips.find((c) => c.id === 'set-a').label, 'SET A');
+  assert.equal(chips.find((c) => c.id === 'set-a').label, 'Set A');
   assert.deepEqual(chips.find((c) => c.id === 'set-a').params, { arm: 'a' });
   assert.equal(chips.find((c) => c.id === 'fly').disabled, true);
   assert.equal(chips.find((c) => c.id === 'swap').disabled, true);
   assert.equal(chips.find((c) => c.id === 'clear').disabled, true);
 
   const armed = directionsRowControls({ ...idle, armed: 'a' }).chips;
-  assert.equal(armed.find((c) => c.id === 'set-a').label, 'CLICK MAP');
+  assert.equal(armed.find((c) => c.id === 'set-a').label, 'Click map');
   assert.deepEqual(
     armed.find((c) => c.id === 'set-a').params,
     { arm: null },
@@ -216,14 +219,14 @@ test('row chips: modes, arming, and command availability follow the state', () =
 });
 
 test('stats guide the user, show progress, and summarize a route honestly', () => {
-  assert.equal(directionsStats(idle).coverage, 'SET A, then click the globe');
+  assert.equal(directionsStats(idle).coverage, 'Set A, then click the globe');
   assert.equal(
     directionsStats({ ...idle, armed: 'b' }).coverage,
     'Click the globe to place B',
   );
   assert.equal(
     directionsStats({ ...idle, a: A }).coverage,
-    'SET B, then click the globe',
+    'Set B, then click the globe',
   );
   const routing = directionsStats({ ...idle, a: A, b: B, status: 'routing' });
   assert.equal(routing.loading, true);
@@ -245,7 +248,7 @@ test('stats guide the user, show progress, and summarize a route honestly', () =
   assert.equal(ready.loading, undefined);
   assert.equal(
     directionsStats(idle).loadingLabel,
-    'SET A, then click the globe',
+    'Set A, then click the globe',
   );
   const failed = directionsStats({
     ...idle,
@@ -439,7 +442,7 @@ test('the FLY chip reports a flight in progress', () => {
     route,
     flightStep: 1,
   }).chips.find((chip) => chip.id === 'fly');
-  assert.equal(flying.label, 'FLYING');
+  assert.equal(flying.label, 'Flying');
   assert.equal(flying.busy, true);
   assert.equal(flying.active, true);
 });
@@ -456,6 +459,7 @@ test('a step selection can be requested and cleared through params', () => {
 function directionsWithOverlay(host) {
   return createApplicationDirections({
     source: createDirectionsSource(),
+    surface: { terrain },
     overlayHost: host,
   });
 }
@@ -681,6 +685,56 @@ test('the pointer claim outlives the click that consumed it', async (t) => {
     false,
   );
   assert.equal(pointerOwner(), DIRECTIONS_POINTER_OWNER, 'still armed');
+});
+
+test("an endpoint placed without a click stands on the application's terrain, not on a 3D tile over it", async (t) => {
+  const plain = t.mock.method(globalThis, 'fetch', async () =>
+    Response.json({ error: 'sign in' }, { status: 401 }),
+  );
+  const { signal } = new AbortController();
+  const surface = createSurfaceServices({
+    signal,
+    terrainSource: {
+      getHeights: async (points) =>
+        points.map(({ lat, lon }) => ({
+          lat,
+          lon,
+          elevation: 30,
+          geoid: 45,
+          ellipsoid: 75,
+        })),
+    },
+  });
+  surface.groundFloor.reportMeshFloorCell(A.lat, A.lon, 140);
+  assert.equal(surface.groundFloor.cachedGroundFloor(A.lat, A.lon), 140);
+  let entries = [];
+  const layer = createApplicationDirections({
+    source: createDirectionsSource(),
+    surface,
+    overlayHost: {
+      setEntries: (_id, given) => (entries = given),
+      clearSource() {},
+      setVisible() {},
+    },
+  });
+  const viewer = { isDestroyed: () => false, scene: { requestRender() {} } };
+  const { unbind } = bindFakeDraw(viewer);
+  t.after(unbind);
+  layer.init(viewer, {});
+  t.after(() => layer.destroy(viewer));
+  assert.equal(layer.placeEndpoint('a', A), true);
+  const letter = entries[0].position;
+  await until(() => letter() !== null);
+  const { height } = Cesium.Cartographic.fromCartesian(letter());
+  assert.ok(Math.abs(height - 75) < 0.01, `stands at ${height} m`);
+  assert.equal(plain.mock.callCount(), 0, "not by the page's plain fetch");
+});
+
+test('Directions is not made without the terrain it stands on', () => {
+  assert.throws(
+    () => createApplicationDirections({ source: createDirectionsSource() }),
+    /requires terrain/,
+  );
 });
 
 test('a teardown during the pending release still frees the pointer at once', async (t) => {
@@ -1049,4 +1103,64 @@ test('the snapshot and change hook follow arming, clearing and the switch', (t) 
   stop();
   directionsLayer.setParams({ arm: 'b' });
   assert.equal(seen.length, count, 'a stopped listener hears nothing more');
+});
+
+test('Avoid is a list of known road kinds, kept in order and asked for with each route', async (t) => {
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['tolls', 'motorways', 'tolls'] }),
+    {
+      avoid: ['motorways', 'tolls'],
+    },
+  );
+  assert.deepEqual(
+    normalizeDirectionsParams({ avoid: ['bridges', 'ferries'] }),
+    {
+      avoid: ['ferries'],
+    },
+  );
+  assert.deepEqual(normalizeDirectionsParams({ avoid: 'tolls' }), {
+    avoid: [],
+  });
+  const asked = [];
+  directionsLayer = createApplicationDirections({
+    surface: { terrain },
+    source: {
+      async getRoute(query) {
+        asked.push(query);
+        return { ok: false, error: 'no route found' };
+      },
+    },
+    overlayHost: { setEntries() {}, setVisible() {}, clearSource() {} },
+  });
+  resetPointerOwnership();
+  const viewer = {
+    scene: {
+      pick: () => null,
+      canvas: { clientWidth: 100, clientHeight: 100 },
+    },
+  };
+  const input = fakeInput(viewer);
+  t.after(() => {
+    directionsLayer.disable(viewer);
+    input.destroy();
+    resetPointerOwnership();
+  });
+  directionsLayer.enable(viewer);
+  directionsLayer.setParams({ avoid: ['tolls'] });
+  assert.deepEqual(directionsLayer.getParams(), {
+    mode: 'car',
+    avoid: ['tolls'],
+  });
+  directionsLayer.placeEndpoint('a', A);
+  directionsLayer.placeEndpoint('b', B);
+  await until(() => asked.length === 1);
+  assert.deepEqual(asked[0].avoid, ['tolls']);
+  // A change of Avoid reroutes, as a change of mode does.
+  directionsLayer.setParams({ avoid: [] });
+  await until(() => asked.length === 2);
+  assert.deepEqual(asked[1].avoid, []);
+  // CLEAR forgets it, so a route placed later avoids nothing it was not told to.
+  directionsLayer.setParams({ avoid: ['ferries'] });
+  directionsLayer.setParams({ clear: true });
+  assert.deepEqual(directionsLayer.getParams(), { mode: 'car' });
 });

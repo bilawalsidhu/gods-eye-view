@@ -1,6 +1,7 @@
 import { localReceiverFeedName } from './feedNames.js';
 import { LAYER_SOURCE } from './policy.js';
 import { msg } from '../../i18n/marker.js';
+import { ageUnit } from '../../time/ageUnit.js';
 
 // Texts with a number or a feed name stay English data; the Layers panel
 // shows them through STATUS_PIECE_PATTERNS (ui/statusText.js), piece by piece.
@@ -17,26 +18,51 @@ function plural(count, one, many) {
   return count === 1 ? one : many;
 }
 
+const ENGLISH_AGE_UNITS = Object.freeze({ s: 's', m: 'min', h: 'h', d: 'd' });
+
+/**
+ * An age as the English status line says it, "4 min ago", in the shape and
+ * count the UI's age wording uses, so the status line shows it verbatim in
+ * English and translates by its shape.
+ * @param {number} ms
+ * @returns {string}
+ */
+function englishAge(ms) {
+  const { count, unit } = ageUnit(ms);
+  return `${count} ${ENGLISH_AGE_UNITS[unit]} ago`;
+}
+
 /**
  * Describe the feeds that are not live, grouped by status, e.g.
- * "feed 978 unreachable" or "feeds 1090, 978 stale".
+ * "feed 978 unreachable" or "feeds 1090, 978 invalid"; a feed that stopped
+ * updating by its own age, "feed 1090 updated 4 min ago".
  * @param {object[]} feeds Feed statuses from the route.
  * @returns {string}
  */
 function describeFeedProblems(feeds) {
   const byStatus = new Map();
+  const aged = [];
   for (const feed of feeds) {
     if (feed?.status === 'live') continue;
     const status = feed?.status || 'unreachable';
+    // A feed that stopped updating says how old its last document is, each
+    // its own: "feed 1090 updated 4 min ago".
+    if (status === 'stale' && Number.isFinite(feed?.ageMs)) {
+      aged.push(
+        `feed ${localReceiverFeedName(feed, feeds)} updated ${englishAge(feed.ageMs)}`,
+      );
+      continue;
+    }
     if (!byStatus.has(status)) byStatus.set(status, new Set());
     byStatus.get(status).add(localReceiverFeedName(feed, feeds));
   }
-  return [...byStatus]
-    .map(([status, names]) => {
+  return [
+    ...aged,
+    ...[...byStatus].map(([status, names]) => {
       const list = [...names];
-      return `${plural(list.length, 'feed', 'feeds')} ${list.join(', ')} ${status}`;
-    })
-    .join(' · ');
+      return `${plural(list.length, 'feed', 'feeds')} ${list.join(', ')} ${status === 'stale' ? 'not updating' : status}`;
+    }),
+  ].join(' · ');
 }
 
 /** Whether the server reported at least one configured feed. */
@@ -85,9 +111,10 @@ function webUsbStatus(receiver, heard, feedState) {
  * "2 feeds live · 14 heard" when every feed is live. While any input is
  * producing (the browser receiver streaming, or a feed live) the row stays
  * nominal and names the other feeds as a trailing note, e.g. "3 heard · USB
- * 5.8 msg/s · feed 1090 stale": a decoder stopped so the browser can take the
- * dongle is not a fault. With nothing producing, every readable feed stale is
- * STALE and anything else is an error.
+ * 5.8 msg/s · feed 1090 updated 4 min ago": a decoder stopped so the browser
+ * can take the dongle is not a fault. With nothing producing, every readable
+ * feed not updating makes the row stale (it shows their age) and anything
+ * else is an error.
  * @param {object} options
  * @param {object} options.receiver WebUSB receiver snapshot.
  * @param {object|null} options.feedState Feed poller snapshot.

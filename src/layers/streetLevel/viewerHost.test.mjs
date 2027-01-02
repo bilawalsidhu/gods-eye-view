@@ -49,7 +49,7 @@ function harness(adapter) {
       [
         'mapillary',
         {
-          def: { id: 'mapillary', name: 'Mapillary', label: 'MAPILLARY' },
+          def: { id: 'mapillary', name: 'Mapillary', label: 'Mapillary' },
           instance: {
             viewer: adapter,
             selectSequence(id) {
@@ -643,7 +643,7 @@ function twoProviders() {
   google.prewarm = async () => {};
   const h = harness(mapillary);
   h.state.providers.set('google', {
-    def: { id: 'google', name: 'Google Street View', label: 'STREET VIEW' },
+    def: { id: 'google', name: 'Google Street View', label: 'Street View' },
     instance: { viewer: google },
     on: true,
   });

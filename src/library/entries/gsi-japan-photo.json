@@ -5,7 +5,7 @@
   "title": "Japan aerial photos (GSI)",
   "provider": "GSI",
   "description": "Seamless aerial and satellite photography of Japan from the Geospatial Information Authority of Japan.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["JP"],

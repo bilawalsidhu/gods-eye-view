@@ -9,13 +9,16 @@ import {
   unitVector,
 } from '../geo/vector.js';
 import { EARTH_RADIUS_KM, greatCircleKm, isGeoPoint } from '../geoDistance.js';
-import { fromDegrees } from '../geo/ellipsoid.js';
-import { horizonFrom } from '../geo/horizon.js';
 
 // Non-enumerable feature data keeps the analyst record's public shape.
 export const CONTEXT_AREA = Symbol('Context area');
 export const CONTEXT_LINES = Symbol('Context lines');
 export const CONTEXT_FEATURE = Symbol('Context feature');
+/**
+ * True on a record whose position, area and outline never change: Context's
+ * index then works out its bounds once and keeps them, not on every rebuild.
+ */
+export const CONTEXT_STATIC = Symbol('Context static geometry');
 
 const finitePoint = (p) => Number.isFinite(p?.lat) && Number.isFinite(p?.lon);
 
@@ -115,41 +118,11 @@ export function groundLineCrossing(corners, eye, heightM) {
   };
 }
 
-const finiteVector = (v) =>
-  Number.isFinite(v?.x) && Number.isFinite(v?.y) && Number.isFinite(v?.z);
-
 /**
- * Whether a point at an altitude lies inside a camera's frame and above its
- * horizon, for a view with no ground to bound it. `frustum` holds the camera's
- * ECEF `position` (metres), unit `direction`, `right` and `up`, and the tangents
- * of half its vertical (`tanY`) and horizontal (`tanX`) field of view. Null for
- * an incomplete frustum.
- * @returns {((at: {lat: number, lon: number}, altitudeM: number) => boolean) | null}
+ * The footprint `footprintGroundDistance` measures to: its corners on the
+ * unit sphere, its edges' planes, the camera's zenith and its horizon.
  */
-export function skyFrustumTest(frustum) {
-  const { position, direction, right, up, tanX, tanY } = frustum ?? {};
-  if (
-    ![position, direction, right, up].every(finiteVector) ||
-    !(tanX > 0) ||
-    !(tanY > 0)
-  )
-    return null;
-  const horizon = horizonFrom(position);
-  return (at, altitudeM) => {
-    const point = fromDegrees(at.lon, at.lat, altitudeM);
-    const ray = sub(point, position);
-    const d = dot(ray, direction);
-    return (
-      d > 0 &&
-      Math.abs(dot(ray, right)) <= tanX * d &&
-      Math.abs(dot(ray, up)) <= tanY * d &&
-      horizon.isPointVisible(point)
-    );
-  };
-}
-
-/** Ground distance to the footprint, including its curved edges on the sphere. */
-export function footprintGroundDistance(corners, eye, heightM) {
+function footprintGeometry(corners, eye, heightM) {
   if (corners?.some((corner) => corner?.edge)) return null;
   const footprint = footprintPlanes(corners, eye, heightM);
   if (!footprint) return null;
@@ -165,25 +138,86 @@ export function footprintGroundDistance(corners, eye, heightM) {
   const cameraDistance = magnitude(footprint.camera);
   const up = scale(footprint.camera, 1 / cameraDistance);
   const horizon = EARTH_RADIUS_KM / cameraDistance;
-  const contains = (point) =>
-    dot(point, up) >= horizon - 1e-12 &&
-    edges.every(({ normal, offset }) => dot(normal, point) >= offset - 1e-12);
+  return { vertices, edges, up, horizon };
+}
+
+/** Ground distance to the footprint, including its curved edges on the sphere. */
+export function footprintGroundDistance(corners, eye, heightM) {
+  const geometry = footprintGeometry(corners, eye, heightM);
+  if (!geometry) return null;
+  const { vertices, edges, up, horizon } = geometry;
+  // The vertices, the edges and the zenith in numbers, read per point below
+  // with the same sums in the same order as `dot`, `sub`, `scale` and
+  // `add`: the Nearby fill measures every record against the view, and a
+  // vector made per point and per edge was most of what it allocated.
+  const vertexCount = vertices.length;
+  const vx = new Float64Array(vertexCount);
+  const vy = new Float64Array(vertexCount);
+  const vz = new Float64Array(vertexCount);
+  for (let i = 0; i < vertexCount; i++) {
+    vx[i] = vertices[i].x;
+    vy[i] = vertices[i].y;
+    vz[i] = vertices[i].z;
+  }
+  const edgeCount = edges.length;
+  const nx = new Float64Array(edgeCount);
+  const ny = new Float64Array(edgeCount);
+  const nz = new Float64Array(edgeCount);
+  const offsets = new Float64Array(edgeCount);
+  const radii = new Float64Array(edgeCount);
+  for (let i = 0; i < edgeCount; i++) {
+    nx[i] = edges[i].normal.x;
+    ny[i] = edges[i].normal.y;
+    nz[i] = edges[i].normal.z;
+    offsets[i] = edges[i].offset;
+    radii[i] = edges[i].radius;
+  }
+  const ux = up.x;
+  const uy = up.y;
+  const uz = up.z;
+  const contains = (x, y, z) => {
+    if (!(x * ux + y * uy + z * uz >= horizon - 1e-12)) return false;
+    for (let i = 0; i < edgeCount; i++)
+      if (!(nx[i] * x + ny[i] * y + nz[i] * z >= offsets[i] - 1e-12))
+        return false;
+    return true;
+  };
   return (at) => {
-    const point = at.x === undefined ? unitVector(at.lat, at.lon) : at;
-    if (contains(point)) return 0;
-    let nearest = Math.max(...vertices.map((vertex) => dot(point, vertex)));
-    for (const { normal, offset, radius } of edges) {
+    let px;
+    let py;
+    let pz;
+    if (at.x === undefined) {
+      // `unitVector(at.lat, at.lon)`, worked out the same way.
+      const phi = (at.lat * Math.PI) / 180;
+      const lambda = (at.lon * Math.PI) / 180;
+      const cosPhi = Math.cos(phi);
+      px = cosPhi * Math.cos(lambda);
+      py = cosPhi * Math.sin(lambda);
+      pz = Math.sin(phi);
+    } else {
+      px = at.x;
+      py = at.y;
+      pz = at.z;
+    }
+    if (contains(px, py, pz)) return 0;
+    let nearest = -Infinity;
+    for (let i = 0; i < vertexCount; i++)
+      nearest = Math.max(nearest, px * vx[i] + py * vy[i] + pz * vz[i]);
+    for (let i = 0; i < edgeCount; i++) {
       // The nearest point on the plane's circle is its tangential projection;
       // an overrun falls back to the relevant corner.
-      const tangent = sub(point, scale(normal, dot(normal, point)));
-      const length = magnitude(tangent);
+      const along = nx[i] * px + ny[i] * py + nz[i] * pz;
+      const tx = px - nx[i] * along;
+      const ty = py - ny[i] * along;
+      const tz = pz - nz[i] * along;
+      const length = Math.sqrt(tx * tx + ty * ty + tz * tz);
       if (length < 1e-12) continue;
-      const projected = add(
-        scale(normal, offset),
-        scale(tangent, radius / length),
-      );
-      if (contains(projected))
-        nearest = Math.max(nearest, dot(point, projected));
+      const s = radii[i] / length;
+      const qx = nx[i] * offsets[i] + tx * s;
+      const qy = ny[i] * offsets[i] + ty * s;
+      const qz = nz[i] * offsets[i] + tz * s;
+      if (contains(qx, qy, qz))
+        nearest = Math.max(nearest, px * qx + py * qy + pz * qz);
     }
     return EARTH_RADIUS_KM * acosClamped(nearest);
   };
@@ -710,3 +744,6 @@ export function linePointInCap(
   }
   return best;
 }
+
+/** For tests: the footprint the distance is measured to. */
+footprintGroundDistance.planesForTest = footprintGeometry;

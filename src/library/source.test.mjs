@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createLibrarySource } from './source.js';
 import { libraryEntry } from './catalog.js';
-import { libraryViewBox } from './manifest.js';
+import { libraryViewBox, validateLibraryManifest } from './manifest.js';
 import { libraryImagerySpec } from './layers.js';
 
 const tiles = libraryEntry('usgs-topo');
@@ -107,4 +107,63 @@ test("a host's tile fetch reaches the imagery spec, told the entry", async () =>
     createLibrarySource({ entries, storage: null }).tileFetch(tiles),
     null,
   );
+});
+
+test('a browser-direct grid is fetched bare and loads as its grid', async () => {
+  const { errors, entry: grid } = validateLibraryManifest({
+    id: 'direct-grid',
+    kind: 'dataset',
+    family: 'weather',
+    title: 'Direct grid',
+    provider: 'Fixture',
+    description: 'A grid fixture.',
+    maintainer: 'test',
+    coverage: { global: true },
+    source: {
+      format: 'grid',
+      url: 'https://data.example.org/grid.json',
+      fetch: 'browser-direct',
+      maxBytes: 2048,
+    },
+    display: {
+      threshold: 3,
+      ramp: [
+        { value: 3, color: '#2bd94f' },
+        { value: 90, color: '#e8453c' },
+      ],
+    },
+    licence: { name: 'Public domain', url: 'https://example.org/licence' },
+    attribution: { text: 'Fixture' },
+    status: 'community',
+  });
+  assert.deepEqual(errors, []);
+  const calls = [];
+  let body = JSON.stringify([
+    [10, 50, 1],
+    [11, 50, 7],
+    [10, 51, 3],
+    [11, 51, 0],
+  ]);
+  const source = createLibrarySource({
+    entries: [grid],
+    storage: null,
+    fetchImpl: async (url, options) => {
+      calls.push({ url: String(url), options });
+      return new Response(body);
+    },
+  });
+  const loaded = await source.loadDataset(grid);
+  assert.equal(loaded.type, 'grid');
+  assert.deepEqual(loaded.values, [3, 0, 1, 7]);
+  assert.equal(loaded.above, 2);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://data.example.org/grid.json');
+  assert.equal(calls[0].options.credentials, 'omit');
+  assert.equal(calls[0].options.redirect, 'error');
+  // Past maxBytes, the body is refused, not read in part.
+  body = JSON.stringify(
+    Array.from({ length: 400 }, (_, i) => [i % 20, Math.floor(i / 20), 5]),
+  );
+  assert.ok(body.length > 2048);
+  await assert.rejects(source.loadDataset(grid), /too large/);
 });

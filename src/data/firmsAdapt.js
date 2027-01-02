@@ -9,15 +9,56 @@ import { acquisitionMsUtc } from './firmsCsv.js';
  * Map proxy fire records into internal fire records. Records with missing,
  * non-numeric or out-of-range (WGS84) coordinates are skipped; `index` is the post-skip position
  * (it keys pick ids and context-store ids, so it must stay sequential).
- * `contextEntity`/`position` start null and are lazily filled by the layer.
+ * `contextEntity`/`position` start null and are lazily filled by the layer,
+ * as are the fields declared unset after them.
  * @param {?Array<Object>} records - /api/firms `fires` array.
+ * @param {{records: ?Array<Object>, fires: Array<Object>}|null} [before] - The
+ *   records adapted last and what they became. Where a source hands the same
+ *   record again (the same object, in the same order as before), its fire
+ *   takes over what was worked out from the record alone: its fields, detection
+ *   key, metric, card id and anchor point.
  * @returns {Array<Object>} Internal fire records.
  */
-export function adaptFirmsRecords(records) {
+export function adaptFirmsRecords(records, before = null) {
   const fires = [];
   if (!Array.isArray(records)) return fires;
   const acqCache = new Map();
+  // The fires before by their records' places, but where some were skipped.
+  // Nor are they of use where a source fills one array again: the records it
+  // held before are not known.
+  const held =
+    before?.records !== records &&
+    before?.records?.length === before?.fires?.length
+      ? before
+      : null;
+  // Where the records before go on from: later records follow those held, and
+  // earlier ones come before them.
+  let next = held ? Math.max(0, held.records.indexOf(records[0])) : 0;
   for (const record of records) {
+    // None past the last held, which an empty entry would match.
+    const known =
+      held && held.records[next] === record ? held.fires[next] : undefined;
+    if (known) {
+      // Read before: what its record says was worked out then.
+      next++;
+      fires.push(
+        fireOf(
+          fires.length,
+          known.lat,
+          known.lon,
+          known.frp,
+          known.confidence,
+          known.confidenceIsNumeric,
+          known.brightness,
+          known.night,
+          known.acqMs,
+          known.sensor,
+          known.satellite,
+          known,
+        ),
+      );
+      continue;
+    }
     const lat = Number(record?.lat);
     const lon = Number(record?.lon);
     if (
@@ -29,25 +70,71 @@ export function adaptFirmsRecords(records) {
       Math.abs(lon) > 180
     )
       continue;
-    fires.push({
-      index: fires.length,
-      lat,
-      lon,
-      frp: finiteNumber(record.frp),
-      confidence: normalizeConfidence(record.confidence),
-      confidenceIsNumeric:
+    fires.push(
+      fireOf(
+        fires.length,
+        lat,
+        lon,
+        finiteNumber(record.frp),
+        normalizeConfidence(record.confidence),
         hasCoordinateValue(record.confidence) &&
-        Number.isFinite(Number(record.confidence)),
-      brightness: finiteNumber(record.brightness),
-      night: record.daynight === 'N',
-      acqMs: parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),
-      sensor: normalizeSensor(record.instrument),
-      satellite: typeof record.satellite === 'string' ? record.satellite : '',
-      contextEntity: null,
-      position: null,
-    });
+          Number.isFinite(Number(record.confidence)),
+        finiteNumber(record.brightness),
+        record.daynight === 'N',
+        parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),
+        normalizeSensor(record.instrument),
+        typeof record.satellite === 'string' ? record.satellite : '',
+        null,
+      ),
+    );
   }
   return fires;
+}
+
+/** One fire, made in one place so that all have one shape. */
+function fireOf(
+  index,
+  lat,
+  lon,
+  frp,
+  confidence,
+  confidenceIsNumeric,
+  brightness,
+  night,
+  acqMs,
+  sensor,
+  satellite,
+  known,
+) {
+  return {
+    index,
+    lat,
+    lon,
+    frp,
+    confidence,
+    confidenceIsNumeric,
+    brightness,
+    night,
+    acqMs,
+    sensor,
+    satellite,
+    contextEntity: null,
+    position: null,
+    // The fields the layer fills as it draws and lists the fire, declared
+    // here in one order, unset: added as each was first needed, the fires
+    // came to differ in which they had and in what order, and a read of a
+    // number at code that meets fires of many shapes boxes it.
+    positionHeight: undefined,
+    cullPosition: undefined,
+    _anchorPoint: known?._anchorPoint,
+    _anchorPointOf: known?._anchorPointOf,
+    // The anchor point pinned while the detection walk lists it.
+    _pinnedPoint: undefined,
+    _detKey: known?._detKey,
+    _detMetric: known?._detMetric,
+    _detCardId: known?._detCardId,
+    _detSelCardId: undefined,
+  };
 }
 
 /**

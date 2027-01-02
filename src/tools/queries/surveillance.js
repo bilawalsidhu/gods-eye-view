@@ -39,7 +39,7 @@ export const findAlprCameras = defineTool({
     )
       throw new ToolError(
         'invalid_arguments',
-        `The area must be at most ${MAX_SIDE_DEGREES}° on each side and not cross the antimeridian`,
+        `The area must be at most ${MAX_SIDE_DEGREES}° on each side and not cross the 180° line`,
       );
     const box = {
       west: area.west,

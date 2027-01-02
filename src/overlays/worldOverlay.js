@@ -48,6 +48,7 @@ import {
   MAX_SOURCE_COHORT_LIMIT,
   NATIVE_CARD_STYLE,
   WORLD_OVERLAY_STYLE,
+  onOverlayLook,
 } from './worldOverlayTokens.js';
 import { overlayPixelRatio, watchTouchOnly } from './canvasPixelRatio.js';
 import { t } from '../i18n/index.js';
@@ -229,6 +230,8 @@ let _occludersUpdatedAt = Number.NEGATIVE_INFINITY;
 let _canvasWidth = 0;
 let _canvasHeight = 0;
 let _canvasDpr = 1;
+/** Non-painting observers notified whenever annotation callout bounds publish. */
+const _annotationCalloutRectListeners = new Set();
 /**
  * Monotonic per-frame identity. Pooled candidate/rectangle records carry the
  * stamp of the frame that last published them, which replaces the per-frame
@@ -398,7 +401,30 @@ const _viewport = { width: 0, height: 0 };
  */
 const _horizon = Object.freeze({
   isPointVisible: (position) => !_query?.isOccluded(position),
+  /**
+   * `isPointVisible` of the point in `xyz[0..2]`, read once by its caller:
+   * the renderer's numeric test where it has one, else its own, through a
+   * kept point.
+   */
+  isPointVisibleAt: (xyz) => {
+    if (!_query) return true;
+    if (typeof _query.isOccludedAt === 'function')
+      return !_query.isOccludedAt(xyz);
+    _horizonPoint.x = xyz[0];
+    _horizonPoint.y = xyz[1];
+    _horizonPoint.z = xyz[2];
+    return !_query.isOccluded(_horizonPoint);
+  },
+  /**
+   * The renderer's numbers for its numeric test (`horizonInto`) into
+   * `out[0..6]`, for a caller testing many points for this eye; false where
+   * the renderer has none.
+   */
+  horizonInto: (out) =>
+    typeof _query?.horizonInto === 'function' && _query.horizonInto(out),
 });
+/** `_horizon.isPointVisibleAt`'s point for a renderer without `isOccludedAt`. */
+const _horizonPoint = { x: 0, y: 0, z: 0 };
 let _occluder = null;
 /** Cached keyhole geometry, versioned by both its box and shared tuning. */
 let _keyhole = null;
@@ -699,6 +725,7 @@ export function normalizeOverlayEntry(sourceId, entry) {
     micro: entry.micro != null ? String(entry.micro) : '',
     meta: entry.meta != null ? String(entry.meta) : '',
     status: entry.status != null ? String(entry.status) : '',
+    statusSizer: entry.statusSizer != null ? String(entry.statusSizer) : '',
     emphasis:
       entry.emphasis === true
         ? true
@@ -1532,6 +1559,29 @@ export function setOverlayTheme(themeName) {
   if (_viewer && overlayHasPaintWork()) invalidateHost({ solve: false });
 }
 
+/** The card values an entry carries, which a theme decides. */
+const LOOK_FIELDS = [
+  'accent',
+  'thumbnailBackground',
+  'thumbnailTitleColor',
+  'thumbnailTitleFont',
+  'thumbnailLeaderColor',
+  'thumbnailRuleColor',
+];
+let _removeLookListener = null;
+
+/** The page changed theme: every card held takes the new look at once. */
+function applyOverlayLook(renewed) {
+  for (const source of _sources.values())
+    for (const entry of source.entries.values())
+      for (const field of LOOK_FIELDS)
+        if (entry[field]) entry[field] = renewed(entry[field]);
+  // Resolve the plates again under the same visual style.
+  setWorldOverlayDrawTheme(getWorldOverlayDrawTheme());
+  _layoutRevision++;
+  if (_viewer) invalidateHost();
+}
+
 function updateEntryDiagnostics() {
   const entriesBySource = {};
   let entryCount = 0;
@@ -2111,10 +2161,18 @@ function refreshUiOccluders(timestamp, force = false) {
         continue;
       const rect = element.getBoundingClientRect?.();
       if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+      // Chat beside the search bar clips the readouts it covers and leaves
+      // their boxes for the panels' layout: nothing paints there.
+      if (
+        document.body?.dataset?.chatBesideDock &&
+        globalThis.window?.getComputedStyle?.(element)?.clipPath ===
+          'inset(50%)'
+      )
+        continue;
       let targetRect = rect;
       let surfaceRect = rect;
       if (element.matches?.('.ui-rail--expanded')) {
-        // Split icon/name rails render their 170px frosted name card via ::after
+        // Split icon/name rails draw their 172px name card on the rail's host,
         // outside the 32–42px icon rail box; include it so labels never sit behind it.
         const isRightRail = !!element.closest?.('.gev-panel-rail--right');
         const isLeftRail = !!element.closest?.('.gev-panel-rail--left');
@@ -2225,7 +2283,12 @@ function markOccludersDirty() {
  */
 const OCCLUDER_ATTRIBUTE_OBSERVATION = Object.freeze({
   attributes: true,
-  attributeFilter: Object.freeze(['class', 'style', 'hidden']),
+  attributeFilter: Object.freeze([
+    'class',
+    'style',
+    'hidden',
+    'data-chat-beside-dock',
+  ]),
 });
 
 /**
@@ -2255,13 +2318,15 @@ function childListTouchesChrome(nodes) {
   return false;
 }
 
+const OCCLUDER_INVENTORY = WORLD_OVERLAY_OCCLUDER_SELECTORS.join(', ');
+
 /**
  * Shared MutationObserver callback for both observation scopes. Body-level
  * childList records are DISCOVERY only — they matter solely when the churn
  * adds or removes inventory chrome, so a ticking clock's text swaps and other
  * non-chrome element churn are dropped here. Attribute records can only
  * originate from an occluder element itself (element-scoped observation), so
- * they always invalidate. A batch the runtime failed to deliver falls back to
+ * they invalidate, except style writes to one that has left the inventory. A batch the runtime failed to deliver falls back to
  * the conservative pre-filter behavior.
  */
 function handleChromeMutations(records) {
@@ -2278,6 +2343,13 @@ function handleChromeMutations(records) {
   for (let i = 0; i < records.length; i++) {
     const record = records[i];
     if (!record) continue;
+    // Chat dragged off the search bar's line stays observed but is no
+    // exclusion any more: each drag step only moves it.
+    if (
+      record.attributeName === 'style' &&
+      record.target?.matches?.(OCCLUDER_INVENTORY) === false
+    )
+      continue;
     if (
       record.type !== 'childList' ||
       childListTouchesChrome(record.addedNodes) ||
@@ -4479,6 +4551,7 @@ export function initWorldOverlay(viewer) {
     setOverlayTheme(event?.detail?.style || 'normal');
   };
   window.addEventListener('gev:style-change', _styleChangeHandler);
+  _removeLookListener = onOverlayLook(applyOverlayLook);
   window.addEventListener('gev:vision-change', _visionChangeHandler);
   _removePostRender = frame.on('postRender', () => drawWorldOverlay());
   // Click handlers read the card painted on top through the pick registry.
@@ -4517,6 +4590,8 @@ export function destroyWorldOverlay() {
   // post-destroy guard: sources are allowed to publish before the first
   // `initWorldOverlay`, and that buffering has to survive a stray destroy.
   const hadHost = _viewer !== null;
+  _removeLookListener?.();
+  _removeLookListener = null;
   _removePostRender?.();
   _removePostRender = null;
   _removeMoveEnd?.();
@@ -4662,6 +4737,13 @@ export function destroyWorldOverlay() {
   _viewport.width = 0;
   _viewport.height = 0;
   _canvasDpr = 1;
+  // Keep callout rect subscribers attached across re-init, but immediately
+  // notify them that bounds are cleared.
+  if (_annotationCalloutRectListeners.size > 0) {
+    for (const listener of _annotationCalloutRectListeners) {
+      listener(_annotationCalloutRects);
+    }
+  }
   _layoutRevision = 0;
   _customPaintFrame.canvas = null;
   _customPaintFrame.surface = null;
@@ -4705,9 +4787,25 @@ export function destroyWorldOverlay() {
 }
 
 /**
+ * Observe screen-space annotation callout rectangles without registering an
+ * active paint lane (so read-only consumers like geopolitical label clearance
+ * never wake the overlay canvas or trigger full-viewport `clearRect` passes).
+ * @param {function({rects: Array<{x:number,y:number,w:number,h:number}>, count: number}):void} listener
+ * @returns {function():void} Unsubscribe handle.
+ */
+export function subscribeAnnotationCalloutRects(listener) {
+  if (typeof listener !== 'function') return () => {};
+  listener(_annotationCalloutRects);
+  _annotationCalloutRectListeners.add(listener);
+  return () => {
+    _annotationCalloutRectListeners.delete(listener);
+  };
+}
+
+/**
  * Publish this frame's visible screen-space annotation callout rectangles so
- * the detection paint lane can dodge them without per-frame allocations or
- * touching `calloutUiRects` / DOM occluder queries.
+ * the detection paint lane and read-only observers can dodge them without
+ * per-frame allocations or touching `calloutUiRects` / DOM occluder queries.
  * @param {object|null|undefined} viewer
  * @param {Array<{x:number,y:number,w:number,h:number}>} rects
  * @param {number} count
@@ -4718,4 +4816,9 @@ export function setAnnotationCalloutRects(viewer, rects, count) {
   const n = Math.max(0, Math.min(Number(count) | 0, list.length));
   _annotationCalloutRects.rects = list;
   _annotationCalloutRects.count = n;
+  if (_annotationCalloutRectListeners.size > 0) {
+    for (const listener of _annotationCalloutRectListeners) {
+      listener(_annotationCalloutRects);
+    }
+  }
 }

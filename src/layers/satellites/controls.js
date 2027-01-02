@@ -16,6 +16,7 @@ import {
 } from '../../i18n/index.js';
 import {
   DEFAULT_SATELLITE_CLASSES,
+  SATELLITE_CLASS_CHIP,
   SATELLITE_CLASS_DISPLAY,
   SATELLITE_CLASS_IDS,
   mergeClassVisibility,
@@ -28,6 +29,8 @@ import {
   classPointStyle,
 } from './policy.js';
 import { modelFor, trackedStation } from './stationModels.js';
+import { pointInto } from './pointInto.js';
+import { vec } from '../../geo/vector.js';
 import { declareDetectionFields } from '../../data/detectionFields.js';
 
 /** satelliteClassText's options, made once rather than per satellite per paint. */
@@ -52,6 +55,7 @@ class DetectionMark {
     this.type = 'SAT';
     this.lon = Number.NaN;
     this.lat = Number.NaN;
+    this.altitudeM = Number.NaN;
     this.klass = '';
     this.salience = 0;
     this.cardSourceId = undefined;
@@ -115,6 +119,8 @@ export function createControls({ state: layerState, services, parts, source }) {
   }
 
   const _spotlightGeo = new LonLat();
+  /** The nearest list's dot, read into a copy of its own (`pointInto`). */
+  const nearAt = vec();
 
   /**
    * Return the catalog record for spotlight evaluation, attaching propagated
@@ -126,17 +132,22 @@ export function createControls({ state: layerState, services, parts, source }) {
   function _spotlightRecord(noradId, posOverride = null) {
     const sat = layerState._catalog?.get(noradId) ?? null;
     if (!sat) return null;
-    if (!getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!region) return sat;
     const pos =
       posOverride || parts.rendering?._pointPosition?.(noradId) || null;
     if (!pos) return sat;
-    toLonLatInto(pos, _spotlightGeo);
+    _spotlightGeo.x = pos.x;
+    _spotlightGeo.y = pos.y;
+    _spotlightGeo.z = pos.z;
+    toLonLatInto(_spotlightGeo, _spotlightGeo);
     return {
       ...sat,
       lat: _spotlightGeo.lat,
       lon: _spotlightGeo.lon,
       latitude: _spotlightGeo.lat,
       longitude: _spotlightGeo.lon,
+      ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
     };
   }
 
@@ -289,10 +300,10 @@ export function createControls({ state: layerState, services, parts, source }) {
     return {
       id: 'catalog',
       label: loading
-        ? t('STARLINK ···')
+        ? t('Starlink ···')
         : failed
-          ? t('STARLINK ⚠')
-          : t('STARLINK'),
+          ? t('Starlink ⚠')
+          : SATELLITE_CLASS_CHIP.starlink(),
       active,
       busy: loading,
       disabled: loading,
@@ -355,7 +366,7 @@ export function createControls({ state: layerState, services, parts, source }) {
 
     name: 'Satellites',
 
-    icon: '🛰️',
+    icon: 'satellite_alt',
 
     source: 'CelesTrak',
 
@@ -394,9 +405,10 @@ export function createControls({ state: layerState, services, parts, source }) {
         : Math.max(1, Math.ceil(eligibleCount / maxCount));
       const start = seed % stride;
 
+      const inFrame = Boolean(getSpotlightState()?.spec?.region?.frame);
       let idx = 0;
       for (const noradId of layerState._points.keys()) {
-        const cat = layerState._catalog.get(noradId);
+        let cat = layerState._catalog.get(noradId);
         if (layerState._denseIds.length > 0 && cat?.group === 'dense') continue;
         const isTracked = noradId === layerState._trackedNorad;
         if (activeConstellation && !isTracked) {
@@ -435,6 +447,8 @@ export function createControls({ state: layerState, services, parts, source }) {
         // The Cockpit camera rides a held subject; a bracket on it would sit
         // on the lens.
         if (isTracked && parts.cockpit._cockpitHeld()) continue;
+        // Read again: the checks above read other entries.
+        cat = layerState._catalog.get(noradId);
         let object = layerState._detectionObjects.get(noradId);
         if (!object) {
           object = new DetectionMark(noradId, cat?.name || `SAT-${noradId}`);
@@ -467,9 +481,14 @@ export function createControls({ state: layerState, services, parts, source }) {
         object.category = cat?.category || cat?.satelliteClass || '';
         object.orbitClass = cat?.orbitClass || '';
         object.countryCode = cat?.countryCode || cat?.country || '';
-        toLonLatInto(position, markLonLat);
+        markLonLat.x = position.x;
+        markLonLat.y = position.y;
+        markLonLat.z = position.z;
+        toLonLatInto(markLonLat, markLonLat);
         object.lon = markLonLat.lon;
         object.lat = markLonLat.lat;
+        object.altitudeM =
+          (inFrame ? toLonLatH(position)?.height : null) ?? Number.NaN;
         object.skipLabel = isTracked;
         result[count++] = object;
         if (count >= maxCount) break;
@@ -594,7 +613,7 @@ export function createControls({ state: layerState, services, parts, source }) {
       const classes = new Set(excludeClasses);
       const dense = layerState._denseIds.length > 0;
       for (const noradId of layerState._points.keys()) {
-        const p = parts.rendering._pointPosition(noradId);
+        const p = pointInto(parts.rendering, noradId, nearAt) ? nearAt : null;
         if (!p || excluded.has(String(noradId))) continue;
         if (!_classVisible(noradId)) continue;
         const sat = layerState._catalog.get(noradId);
@@ -609,13 +628,20 @@ export function createControls({ state: layerState, services, parts, source }) {
         // Insertion into a short sorted list: no copy or sort of the rest.
         let at = nearest.length;
         while (at > 0 && nearest[at - 1].distanceSq > distanceSq) at -= 1;
-        nearest.splice(at, 0, { noradId, p, sat, distanceSq });
+        // Its own copy: the next dot is read into `nearAt`.
+        nearest.splice(at, 0, {
+          noradId,
+          p: vec(p.x, p.y, p.z),
+          distanceSq,
+        });
         if (nearest.length > cap) nearest.pop();
       }
       const result = [];
-      for (const { noradId, p, sat, distanceSq } of nearest) {
+      for (const { noradId, p, distanceSq } of nearest) {
         const geo = toLonLatH(p);
         if (!geo) continue;
+        // Its entry read again: one kept from the pass would be stale.
+        const sat = layerState._catalog.get(noradId);
         result.push({
           id: noradId,
           label: sat ? sat.name.trim() : String(noradId),
@@ -808,10 +834,12 @@ export function createControls({ state: layerState, services, parts, source }) {
         !layerState._catalog.has(layerState._trackedNorad)
       )
         return null;
-      const sat = layerState._catalog.get(layerState._trackedNorad);
+      const trackedNorad = layerState._trackedNorad;
       // Per-frame cache (WS-D2) — same epoch as the dot/label/camera this frame.
       const pos = parts.tracking._getTrackedFramePosition();
       if (!pos) return null;
+      // Read after the frame's sample, which reads the catalog itself.
+      const sat = layerState._catalog.get(trackedNorad);
       return {
         noradId: layerState._trackedNorad,
         name: sat.name.trim(),
@@ -891,13 +919,18 @@ export function createControls({ state: layerState, services, parts, source }) {
       if (catalogChanged && catalog === 'dense') {
         layerState._denseLoadPromise = parts.catalog._loadDenseCatalog();
       } else if (catalog === 'core') {
-        if (catalogChanged) parts.catalog._removeDenseCatalog();
+        if (catalogChanged) {
+          if (layerState._denseStatus === 'ready')
+            layerState._countCompletedAt = Date.now();
+          parts.catalog._removeDenseCatalog();
+        }
         // Any explicit request for core clears the error, even when the mode did
         // NOT change: a failed dense load already reverted the param to core, so
         // a Space Missions restore of an already-core snapshot would otherwise
         // leave the user with a failure warning they never caused.
         layerState._denseStatus = 'idle';
         layerState._denseError = null;
+        layerState._denseFallback = false;
       }
       if (catalogChanged)
         console.log(`[Data:Satellites] Catalog mode: ${catalog}`);
@@ -978,7 +1011,7 @@ export function createControls({ state: layerState, services, parts, source }) {
             ? _starlinkChip()
             : {
                 id: `class-${id}`,
-                label: t(SATELLITE_CLASS_DISPLAY[id].label),
+                label: SATELLITE_CLASS_CHIP[id](),
                 active: classes[id] === true,
                 state: classes[id] === true ? 'active' : 'idle',
                 title: t(SATELLITE_CLASS_DISPLAY[id].blurb),
@@ -1000,10 +1033,28 @@ export function createControls({ state: layerState, services, parts, source }) {
       const unreachable = layerState._lastError === 'CelesTrak unreachable';
       const degraded =
         !unreachable && (partial || Boolean(layerState._lastError));
+      const countPending =
+        layerState._coreCountIncomplete ||
+        layerState._denseFallback ||
+        (layerState._params.catalog === 'dense' &&
+          layerState._denseStatus !== 'ready');
       return {
         count: layerState._count,
+        ...(countPending && { countPending: true }),
+        // Completion time orders complete catalogs across tabs (dense loads and
+        // Starlink removal can finish after another tab's core poll).
+        countCompletedAt: layerState._countCompletedAt,
+        // Core keeps its original load time after Starlink is removed, so age
+        // and expiry still measure from the core load.
+        countLoadedAt:
+          layerState._params.catalog === 'core'
+            ? layerState._lastUpdate
+            : layerState._countCompletedAt,
         lastUpdate: layerState._lastUpdate,
         stale,
+        // A copy the proxy served past its life carries no time of its own,
+        // and lastUpdate is when it arrived: its age is unknown (Cached).
+        ...(stale && { dataAt: null }),
         degraded,
         status: unreachable
           ? 'unavailable'
@@ -1016,6 +1067,9 @@ export function createControls({ state: layerState, services, parts, source }) {
         // SATCAT refines the classes; when it is stale or unavailable the
         // classes rest on UCS, names and groups alone.
         classEvidence: layerState._satcatState,
+        // Nearby's records come later from the positions worker; this moves
+        // when they arrive (records.js getNearbyRecords).
+        nearbyRevision: layerState._nearbyRevision,
       };
     },
   };

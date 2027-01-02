@@ -1,4 +1,4 @@
-// src/ui/views/panels/RunPassList.test.mjs — a Next pass of a satellite run in
+// src/ui/views/panels/RunPassList.test.mjs — a Satellite overhead pass run in
 // Context ▸ Runs: a card with the pass to come (or under way), counting
 // down, its facts, Path and Open; then the window's bar and every pass as a
 // row by day, a row's click putting its pass in the card.
@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp, h, nextTick } from 'vue';
 import { createPinia } from 'pinia';
+import { formatTimeZone } from '../../../i18n/index.js';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
 import { createRuns } from '../../../workflows/runs.js';
@@ -24,6 +25,8 @@ const AREA = {
 };
 const MIN = 60_000;
 const at = (minutes) => new Date(Date.now() + minutes * MIN).toISOString();
+// The time zone the first row of a card and each day's heading name.
+const zone = formatTimeZone(Date.now());
 
 /** A pass of `name` rising `rise` minutes from now and lasting `minutes`. */
 function pass(rise, minutes, { name = 'ISS (ZARYA)', ...more } = {}) {
@@ -81,7 +84,7 @@ async function mount(t, { evidence, fallbacks = [], hours = 24, back = 0, ranAt 
   registry.register({
     workflowId: 'satellite_pass',
     tool: 'pass_times',
-    title: 'Next pass of a satellite',
+    title: 'Satellite overhead pass',
     group: 'monitor',
     frame: 'orbit',
     appliesTo: { scopes: ['aoi', 'scene'] },
@@ -139,9 +142,13 @@ test('the card names the next pass, counts down to it and lists its facts', asyn
   assert.match(text($('[data-run-pass-countdown]')), /^in 1 h 1\d min$/);
   assert.deepEqual(
     $$('[data-run-pass-card] dt').map(text),
-    ['Rises', 'Highest', 'Sets', 'Lasts', 'Visible'],
+    [`Rises · ${zone}`, 'Highest', 'Sets', 'Lasts', 'Visible'],
   );
   assert.equal(text($('[data-run-pass-card] [data-fact="lasts"] dd')), '6 min');
+  // Visible keeps to one line; a value cut short is still read in full here.
+  const visible = $('[data-run-pass-card] [data-fact="visible"] dd');
+  assert.equal(visible.getAttribute('title'), text(visible));
+  assert.equal($('[data-run-pass-card] [data-fact="lasts"] dd').hasAttribute('title'), false);
   assert.equal(words($('[data-run-pass-card] [data-run-action="path"]')), 'Path');
   // A long name (SENTINEL-2C) overhung the button: it reads Open, as the run
   // list's Open does, and the name is in the card's label and the tooltip.
@@ -209,7 +216,7 @@ test('no pass in the window leaves only the note', async (t) => {
 
 test('the window: its label, a tick per pass and rows by day', async (t) => {
   await mount(t, { evidence: [pass(75, 6), pass(200, 6), pass(400, 6)] });
-  assert.equal(text($('[data-run-window-label]')), 'Next 24 hours · 3 passes');
+  assert.equal(text($('[data-run-window-label]')), 'Next 24 h · 3 passes');
   assert.equal($$('[data-run-window] .run-passes__tick').length, 3);
   assert.ok($$('[data-run-window] .run-passes__day-label').length >= 1);
   const rows = $$('[data-run-pass-row]');
@@ -312,11 +319,13 @@ test('an imaging pass: the card says when it images the place, how far its track
     $$('[data-run-pass-card] dt').map(text),
     ['Images it', 'Ground track', 'Sun', 'Highest', 'Sensor'],
   );
+  assert.ok(text($('[data-run-pass-card] [data-fact="images"] dd')).endsWith(` ${zone}`));
+  assert.ok(text($('.run-passes__day-label')).endsWith(`, ${zone}`));
   assert.equal(text($('[data-run-pass-card] [data-fact="track"] dd')), '50 km away · swath reaches 145 km');
   assert.equal(text($('[data-run-pass-card] [data-fact="sun"] dd')), '46° · daylight');
   assert.equal(text($('[data-run-pass-card] [data-fact="highest"] dd')), '86°');
   assert.equal(text($('[data-run-pass-card] [data-fact="sensor"] dd')), 'Sentinel-2A/B/C');
-  assert.equal(text($('[data-run-window-label]')), 'Next 72 hours · 2 passes');
+  assert.equal(text($('[data-run-window-label]')), 'Next 72 h · 2 passes');
   assert.deepEqual(
     $$('[data-run-pass-row] .nearby-lists__meta').map(text),
     ['50 km', '120 km'],
@@ -395,7 +404,7 @@ test('Imaging passes: a row per satellite, named first, with its time, distance 
     ],
   });
   assert.equal(text($('[data-run-pass-label]')), 'Next pass that can image it · ICEYE-X66');
-  assert.equal(text($('[data-run-window-label]')), 'Last 24 h and next 24 h');
+  assert.equal(text($('[data-run-window-label]')), 'Last 24 h · Next 24 h');
   assert.deepEqual($$('[data-run-section-label]').map(text), ['Coming up · 2 satellites', 'Recent · 2 satellites']);
   const rows = $$('[data-run-pass-row]');
   assert.deepEqual(rows.map((row) => text(row.querySelector('.run-passes__name'))), [
@@ -665,7 +674,7 @@ test('Every pass overhead: a satellite without sensor data rises and sets, one i
   const plain = pass(30, 9, { name: 'NONAME-1', passes: 2, visible: undefined });
   const dark = satellite('LANDSAT 9', 60, { coverage: 'swath-dark' });
   await mount(t, { back: 24, evidence: [plain, dark] });
-  assert.deepEqual($$('[data-run-pass-card] dt').map(text), ['Rises', 'Highest', 'Sets', 'Lasts']);
+  assert.deepEqual($$('[data-run-pass-card] dt').map(text), [`Rises · ${zone}`, 'Highest', 'Sets', 'Lasts']);
   assert.equal(text($('[data-run-pass-label]')), 'Next pass · NONAME-1');
   $('[data-run-pass-row="1"]').click();
   await nextTick();

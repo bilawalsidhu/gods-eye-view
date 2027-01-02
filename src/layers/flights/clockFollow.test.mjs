@@ -77,6 +77,21 @@ test('civil records judge absence and receipt at the layer clock', () => {
   );
 });
 
+test('following a fast play, a contact an incomplete snapshot lacks is kept as long as the play says', () => {
+  const store = records();
+  store.receive(observation(), view());
+  const absent = (afterMs, keepMissingMs) =>
+    store.absence('abc123', {
+      complete: false,
+      nowMs: T + afterMs,
+      ...(keepMissingMs && { keepMissingMs }),
+    });
+  assert.equal(absent(360_000), 'stale', 'five minutes when not told');
+  store.missingPolls.clear();
+  assert.equal(absent(360_000, 540_000), 'retain');
+  assert.equal(absent(720_000, 540_000), 'stale');
+});
+
 test('a records reset forgets where airframes were and keeps what they are', () => {
   const store = records();
   const first = store.receive(observation(), view());
@@ -252,4 +267,81 @@ test('a snapshot at a time the source drops for a newer one sets no error', asyn
   assert.equal(probe.feed._lastError, undefined);
   assert.equal(probe.feed._backoff, undefined);
   assert.equal(probe.feed._retryAt, 0);
+});
+
+test('a failed read of the time shown is unavailable in the stats, not a bare HTTP status', async () => {
+  const { createQueries } = await import('./queries.js');
+  const { LiveSourceError } = await import('../../sources/live/contract.js');
+  let fail = true;
+  const probe = ingestion({
+    async getSnapshot() {
+      if (fail)
+        throw new LiveSourceError('http', 'No snapshot', { status: 404 });
+      return { records: [], observedAtMs: T - 60_000, freshness: 'current' };
+    },
+  });
+  const flightState = {
+    feed: probe.feed,
+    timeline: {
+      active: () => true,
+      coverage: () => null,
+      reachesAt: () => true,
+    },
+    now: () => T,
+    _simulatedIds: new Set(),
+  };
+  const services = {
+    aircraftPresentation: {},
+    labels: {},
+    militaryRegistry: {},
+    focus: {},
+    recession: {},
+  };
+  const queries = createQueries({
+    flightState,
+    services,
+    parts: { testing: {} },
+  }).methods;
+  // A read ahead of the time that fails leaves the time shown as it was.
+  assert.equal(
+    await probe.methods.loadAt(T - 30_000, { replace: false }),
+    false,
+  );
+  assert.equal(queries.getStats().status, 404);
+  // A quiet reload of the time shown, likewise.
+  await probe.methods.loadAt(T - 60_000, { replace: true, quiet: true });
+  assert.notEqual(queries.getStats().status, 'unavailable');
+  // The read of the time shown fails: the layer is unavailable there.
+  assert.equal(
+    await probe.methods.loadAt(T - 60_000, { replace: true }),
+    false,
+  );
+  assert.equal(queries.getStats().status, 'unavailable');
+  assert.equal(queries.getStats().timedReadFailed, true);
+  // Back at live, the source's own status again.
+  flightState.timeline.active = () => false;
+  assert.equal(queries.getStats().status, 404);
+  assert.equal(queries.getStats().timedReadFailed, undefined);
+  flightState.timeline.active = () => true;
+  // A read of another time shown starts afresh; one that applies clears it.
+  let release;
+  fail = false;
+  probe.feed._source.getSnapshot = () =>
+    new Promise((resolve) => {
+      release = resolve;
+    });
+  const next = probe.methods.loadAt(T - 120_000, { replace: true });
+  assert.notEqual(queries.getStats().status, 'unavailable', 'while it loads');
+  release({ records: [], observedAtMs: T - 120_000, freshness: 'current' });
+  assert.equal(await next, true);
+  assert.notEqual(queries.getStats().status, 'unavailable');
+  // A read ahead fails; once play runs past the rows applied, it counts.
+  probe.feed._source.getSnapshot = async () => {
+    throw new LiveSourceError('http', 'No snapshot', { status: 404 });
+  };
+  assert.equal(await probe.methods.loadAt(T - 60_000), false);
+  assert.equal(queries.getStats().timedReadFailed, undefined, 'still reached');
+  flightState.timeline.reachesAt = () => false;
+  assert.equal(queries.getStats().status, 'unavailable');
+  assert.equal(queries.getStats().timedReadFailed, true);
 });

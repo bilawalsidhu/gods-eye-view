@@ -5,7 +5,15 @@
 import '../../../testSupport/registerDom.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createApp, h, nextTick } from 'vue';
+import {
+  createApp,
+  defineComponent,
+  h,
+  markRaw,
+  nextTick,
+  reactive,
+  ref,
+} from 'vue';
 import { createPinia } from 'pinia';
 import { composeCatalog, defineTool } from '../../../tools/catalog.js';
 import { createWorkflowRegistry } from '../../../workflows/registry.js';
@@ -47,17 +55,18 @@ const found = defineTool({
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
-function mount(t, { controls = [], geometry = ['polygon'] } = {}) {
+function mount(t, { controls = [], scopes = ['aoi', 'scene'], geometry = ['polygon'], setupPanel } = {}) {
   const registry = createWorkflowRegistry();
   registry.register({
     workflowId: 'dark_ships',
     tool: 'find_ships',
     title: 'Dark ships',
     group: 'detect',
-    appliesTo: { scopes: ['aoi', 'scene'], geometry },
+    appliesTo: { scopes, geometry },
     controls: [{ param: 'hours', kind: 'number', label: 'Hours', default: 24 }, ...controls],
+    ...(setupPanel ? { setupPanel } : {}),
   });
-  // As Next pass of a satellite: only the place's centre counts.
+  // As Satellite overhead pass: only the place's centre counts.
   registry.register({
     workflowId: 'next_pass',
     tool: 'find_ships',
@@ -102,13 +111,14 @@ const $$ = (selector) => [...document.querySelectorAll(selector)];
 const text = (el) => el?.textContent.replace(/\s+/g, ' ').trim() ?? '';
 const submit = () => $('.run-setup__form').dispatchEvent(new Event('submit', { cancelable: true }));
 
-test('Setup closes with a word, and no line or × sits in its way', async (t) => {
+test('Setup has one kit close button and keeps Run in the footer', async (t) => {
   const { store } = mount(t);
   store.openSetup('dark_ships');
   await nextTick();
-  assert.equal(Boolean($('.run-setup .ui-close-button, .run-setup__close')), false);
+  assert.equal($$('.run-setup .ui-close-button').length, 1);
   const close = $('[data-setup-action="close"]');
-  assert.equal(text(close), 'Close');
+  assert.equal(close.getAttribute('aria-label'), 'Close setup');
+  assert.ok(close.hasAttribute('data-owns-escape'));
   assert.equal(text($('.run-setup__run-label')), 'Run');
   close.click();
   await nextTick();
@@ -270,9 +280,9 @@ test('New area’s colours pop over the row from the circle, as a reaction picke
   // The shapes fill the row's width, and the options sit flush with Runs on.
   assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action'), /flex: 1 1 0;/);
   assert.match(rule('.run-setup .run-setup__options'), /padding-left: 0;/);
-  // The shape being drawn is pressed in the accent, as Detail's pick is;
+  // The pressed shape inherits the kit selection without a local fill.
   // Cancel is a word in the banner's line.
-  assert.match(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), /background: var\(--accent\);/);
+  assert.equal(rule('.run-setup .run-setup__new-area-shapes .ui-button--action.ui-button--pressed'), '');
   assert.match(rule('.run-setup .run-setup__cancel-drawing'), /text-decoration: underline;/);
   document.body.dispatchEvent(new Event('pointerdown', { bubbles: true }));
   await nextTick();
@@ -380,6 +390,49 @@ test('a text option shows its control’s placeholder as a grey hint, and none w
   assert.equal($('[data-param="note"] input').hasAttribute('placeholder'), false);
 });
 
+test('a workflow’s own Setup panel shows under its controls with the place, and what it sets reaches the run', async (t) => {
+  const seen = [];
+  const PassPicker = defineComponent({
+    props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+    setup(props) {
+      seen.push(props.place?.kind ?? null);
+      return () =>
+        h('button', { type: 'button', class: 'pass-picker', onClick: () => props.setParam('pass_id', 'S1:S1D:2026-11-18T14') }, `Pass ${props.params.pass_id ?? 'none'}`);
+    },
+  });
+  const { store } = mount(t, { setupPanel: { component: markRaw(PassPicker), params: ['pass_id'] } });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const picker = $('.run-setup__panel .pass-picker');
+  assert.ok(picker, 'the panel is in Setup');
+  assert.ok($('[data-param="hours"]').compareDocumentPosition(picker) & Node.DOCUMENT_POSITION_FOLLOWING, 'under the controls');
+  assert.deepEqual(seen, ['scene']);
+  assert.equal(text(picker), 'Pass none');
+  picker.click();
+  await nextTick();
+  assert.equal(text($('.run-setup__panel .pass-picker')), 'Pass S1:S1D:2026-11-18T14');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, 'S1:S1D:2026-11-18T14');
+  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
+});
+
+test('a Setup panel cannot set a param it does not name', async (t) => {
+  const Sneaky = defineComponent({
+    props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+    setup(props) {
+      return () => h('button', { type: 'button', class: 'sneaky', onClick: () => props.setParam('hours', 999) }, 'x');
+    },
+  });
+  const { store } = mount(t, { setupPanel: { component: markRaw(Sneaky), params: ['pass_id'] } });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .sneaky').click();
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.hours, 24);
+});
+
 test('a Category of ticks: one ticked reads its name, several Selected: N, all or none Any; Run takes the ticks', async (t) => {
   const options = [
     { value: 'stations', label: 'Space stations' },
@@ -392,11 +445,15 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   store.openSetup('dark_ships');
   await nextTick();
   const field = () => $('[data-param="category"] .run-setup__picks');
-  assert.equal(text(field()), 'Imaging');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Imaging');
   assert.equal(field().getAttribute('aria-expanded'), 'false');
   assert.equal($('[data-param="category"] .run-setup__picks-list'), null);
+  const scroll = t.mock.method(HTMLElement.prototype, 'scrollIntoView', () => {});
   field().click();
   await nextTick();
+  await nextTick();
+  assert.ok(scroll.mock.calls.at(-1).this === $('.run-setup__picks-list'));
+  assert.deepEqual(scroll.mock.calls.at(-1).arguments, [{ block: 'nearest' }]);
   assert.equal(field().getAttribute('aria-expanded'), 'true');
   const boxes = () => $$('[data-param="category"] .run-setup__picks-list input[type="checkbox"]');
   assert.deepEqual(
@@ -406,16 +463,16 @@ test('a Category of ticks: one ticked reads its name, several Selected: N, all o
   assert.deepEqual(boxes().map((box) => box.checked), [false, true, false]);
   boxes()[2].click();
   await nextTick();
-  assert.equal(text(field()), 'Selected: 2', 'the list stays open for more ticks');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Selected: 2', 'the list stays open for more ticks');
   assert.ok($('[data-param="category"] .run-setup__picks-list'));
   boxes()[0].click();
   await nextTick();
-  assert.equal(text(field()), 'Any', 'all ticked');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'all ticked');
   for (const index of [0, 1, 2]) {
     boxes()[index].click();
     await nextTick();
   }
-  assert.equal(text(field()), 'Any', 'none ticked runs like all');
+  assert.equal(text(field().querySelector('.run-setup__picks-text')), 'Any', 'none ticked runs like all');
   boxes()[1].click();
   await nextTick();
   boxes()[0].click();
@@ -464,7 +521,12 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   t.after(() => store.connect(null));
   document.body.replaceChildren();
   const app = createApp({ render: () => h(RunsPanel) }).use(pinia);
-  app.mount(document.body.appendChild(document.createElement('div')));
+  const visible = ref(true);
+  app.provide('contextVisible', visible);
+  const context = document.body.appendChild(document.createElement('div'));
+  context.id = 'global-context-panel';
+  const beside = context.appendChild(document.createElement('button'));
+  app.mount(context.appendChild(document.createElement('div')));
   t.after(() => app.unmount());
   store.openSetup('dark_ships');
   await nextTick();
@@ -481,7 +543,20 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   assert.equal(text($('.run-setup__confirm-detail')), 'It can take a minute or more.');
   assert.equal(store.runs.length, 0, 'nothing runs yet');
   assert.equal(document.activeElement, $('[data-confirm-action="cancel"]'), 'Cancel takes focus');
-  $('[data-confirm-action="cancel"]').click();
+  const cancel = $('[data-confirm-action="cancel"]');
+  const run = $('[data-confirm-action="run"]');
+  const outside = document.body.appendChild(document.createElement('button'));
+  for (const [shiftKey, target] of [[false, run], [false, cancel], [true, run], [true, cancel]]) {
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, bubbles: true, cancelable: true });
+    document.activeElement.dispatchEvent(tab);
+    assert.ok(tab.defaultPrevented);
+    assert.ok(document.activeElement === target);
+  }
+  beside.focus();
+  assert.ok(document.activeElement === cancel, 'the rest of Context gives focus back');
+  outside.focus();
+  assert.ok(document.activeElement === outside, 'the rest of the page keeps it');
+  cancel.click();
   await nextTick();
   assert.equal($('.run-setup__confirm'), null);
   assert.equal(store.runs.length, 0, 'Cancel runs nothing');
@@ -492,6 +567,18 @@ test('a slow run asks first: a card over Setup with Cancel and Run anyway; Escap
   await nextTick();
   assert.equal($('.run-setup__confirm'), null, 'Escape cancels');
   assert.equal(store.setupWorkflowId, 'dark_ships', 'and leaves Setup open');
+  await nextTick();
+  assert.ok(document.activeElement === $('.run-setup__run'));
+  submit();
+  await nextTick();
+  visible.value = false;
+  await nextTick();
+  outside.focus();
+  visible.value = true;
+  await nextTick();
+  assert.ok(document.activeElement === outside, 'no late focus return after sheet exit');
+  assert.equal($('.run-setup__confirm'), null);
+  assert.equal(store.runs.length, 0);
   submit();
   await nextTick();
   $('[data-confirm-action="run"]').click();
@@ -688,7 +775,7 @@ test('shows Buffer for a drawn area, a line and a point, not for the view', asyn
   assert.equal(bufferSlider(), null, 'the view has none');
 });
 
-test('Buffer is hidden for Next pass of a satellite', async (t) => {
+test('Buffer is hidden for Satellite overhead pass', async (t) => {
   const { store, setPlaces } = mount(t);
   setPlaces([VIEW, AREA_A]);
   store.publishScopes([VIEW, AREA_A]);
@@ -764,6 +851,96 @@ test('Buffer resets when the place changes, and a given place brings its own', a
   store.openSetup('dark_ships', { place: { label: 'Lake Tahoe', scope: AREA_A.scope, bufferKm: 2 } });
   await nextTick();
   assert.equal(bufferValue(), '+2 km', 'a given place brings its own buffer');
+});
+
+/** A Setup panel showing `pass_id` that sets it to `value` when pressed. */
+function passPanel(param, value) {
+  return {
+    component: markRaw(
+      defineComponent({
+        props: { place: { type: Object, default: null }, params: { type: Object, required: true }, setParam: { type: Function, required: true } },
+        setup(props) {
+          return () =>
+            h('button', { type: 'button', class: 'pass-picker', onClick: () => props.setParam(param, value) }, `Pass ${props.params.pass_id ?? 'none'}`);
+        },
+      }),
+    ),
+    params: [param],
+  };
+}
+const passShown = () => text($('.run-setup__panel .pass-picker'));
+
+test('Edit of a run keeps what its Setup panel picked, and Update this run sends it', async (t) => {
+  const { store, runs } = mount(t, { setupPanel: passPanel('pass_id', 'P1') });
+  const run = store.start({ workflowId: 'dark_ships', params: { hours: 5, pass_id: 'P2' }, scope: VIEW.scope }).run;
+  await runs.done(run.runId);
+  await nextTick();
+  $('[data-run-action="edit"]').click();
+  await nextTick();
+  assert.equal(passShown(), 'Pass P2');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, 'P2');
+});
+
+test('a Setup panel’s pick belongs to its place: another place starts without it, and runs started outside Setup never get it', async (t) => {
+  const { store, runs, setPlaces } = mount(t, { setupPanel: passPanel('pass_id', 'P1') });
+  setPlaces([VIEW, AREA_A, AREA_B]);
+  store.publishScopes([VIEW, AREA_A, AREA_B]);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  assert.equal(passShown(), 'Pass P1');
+  await pick(store, 'b');
+  assert.equal(passShown(), 'Pass none', 'a new place starts with no pick');
+  submit();
+  await nextTick();
+  assert.equal(store.runs[0].resolvedInput.params.pass_id, undefined);
+  await runs.done(store.runs[0].runId);
+  store.openSetup('dark_ships', { scopeKey: 'a' });
+  await nextTick();
+  assert.equal(passShown(), 'Pass P1', 'back on its place, the pick is there');
+  const started = store.startOn('dark_ships', 'a');
+  assert.equal(started.run.resolvedInput.params.pass_id, undefined, 'startOn passes no pick');
+});
+
+test('an object a Setup panel sets reaches the run as a plain copyable value', async (t) => {
+  const pass = { id: 'P', when: { ms: 1 } };
+  const { store } = mount(t, { setupPanel: passPanel('pass', pass) });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  submit();
+  await nextTick();
+  const sent = store.runs[0].resolvedInput.params.pass;
+  assert.deepEqual(sent, pass);
+  assert.doesNotThrow(() => structuredClone(sent));
+});
+
+test('a reactive row a Setup panel sets, nested in an object, reaches the run as plain values', async (t) => {
+  const row = reactive({ id: 'P', when: { ms: 1 } });
+  const { store } = mount(t, { setupPanel: passPanel('pass', { selected: row, list: [row] }) });
+  store.openSetup('dark_ships');
+  await nextTick();
+  $('.run-setup__panel .pass-picker').click();
+  await nextTick();
+  submit();
+  await nextTick();
+  const sent = store.runs[0]?.resolvedInput.params.pass;
+  assert.deepEqual(sent, { selected: { id: 'P', when: { ms: 1 } }, list: [{ id: 'P', when: { ms: 1 } }] });
+  assert.doesNotThrow(() => structuredClone(sent));
+});
+
+test('a Setup panel param named like an Object property is sent only once the panel sets it', async (t) => {
+  const { store } = mount(t, { setupPanel: passPanel('constructor', 'P1') });
+  store.openSetup('dark_ships');
+  await nextTick();
+  submit();
+  await nextTick();
+  assert.ok(store.runs[0], 'the run starts');
+  assert.equal(Object.hasOwn(store.runs[0].resolvedInput.params, 'constructor'), false);
 });
 
 test('a typed half kilometre shows on the slider and runs as given', async (t) => {
@@ -987,4 +1164,45 @@ test('New area calls the marker shape a Point, in its name and while it draws', 
   point.click();
   await nextTick();
   assert.match(text($('[data-setup-drawing]')), /^Drawing a point: click where it goes\./);
+});
+
+test('a heading names a group of ticks, and goes with them when they hide', async (t) => {
+  const { store } = mount(t, {
+    controls: [
+      { param: 'drive', kind: 'toggle', label: 'Drive', default: true },
+      {
+        param: 'avoid_tolls',
+        kind: 'toggle',
+        label: 'Toll roads',
+        default: false,
+        heading: 'Avoid (Drive)',
+        when: { param: 'drive', value: true },
+      },
+      { param: 'avoid_ferries', kind: 'toggle', label: 'Ferries', default: false, when: { param: 'drive', value: true } },
+    ],
+  });
+  store.openSetup('dark_ships');
+  await nextTick();
+  const heading = $('.run-setup__heading');
+  assert.equal(text(heading), 'Avoid (Drive)');
+  // Above the first of its ticks, the ticks after it under it.
+  assert.equal(heading.nextElementSibling.dataset.param, 'avoid_tolls');
+  assert.equal($$('.run-setup__heading').length, 1);
+  $('[data-param="drive"] .ui-switch').click();
+  await nextTick();
+  assert.equal($('.run-setup__heading'), null);
+  assert.equal($('[data-param="avoid_tolls"]'), null);
+});
+
+test('a workflow that takes areas and no view runs on This view as its rectangle', async (t) => {
+  const { store } = mount(t, { scopes: ['aoi'] });
+  store.openSetup('dark_ships', { scopeKey: 'view' });
+  await nextTick();
+  submit();
+  await tick();
+  assert.equal(store.runs.length, 1, text($('.run-setup')));
+  const { scope } = store.runs[0].resolvedInput;
+  assert.equal(scope.geometry, 'polygon');
+  assert.equal(scope.name, 'This view');
+  assert.deepEqual(scope.outline.coordinates[0], [[4, 51], [4, 52], [5, 52], [5, 51], [4, 51]]);
 });

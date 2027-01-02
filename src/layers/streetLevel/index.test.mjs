@@ -89,6 +89,31 @@ test("Mapillary's credit is in the Data attribution list while it is on, never o
   assert.deepEqual(viewer.credits, [], 'goes with the layer');
 });
 
+test('Mapillary opens on a map click but stays a coverage provider: no OPEN button, hints, ceiling or wide voice radius change', async (t) => {
+  const { layer } = await startLayer(t, { view: true });
+  const [mapillary] = layer.getUIState().providers;
+  assert.equal(mapillary.id, 'mapillary');
+  // Everything a no-coverage provider changes reads this flag: the coverage
+  // ceiling (uiState.coverageTooHigh), the zoom-in hints (index.js), the OPEN
+  // button (presentNearest) and the voice open radius (gevActions.js).
+  assert.equal(mapillary.groundClick, false);
+  const { presentStreetLevel } =
+    await import('../../ui/streetLevelPresentation.js');
+  const shown = presentStreetLevel({
+    ...layer.getUIState(),
+    groundClickReady: true,
+  });
+  assert.equal(shown.nearest.visible, false, 'no OPEN MAPILLARY button');
+  const { coverageTooHigh } = await import('./uiState.js');
+  assert.equal(
+    coverageTooHigh([
+      { ...mapillary, on: true, tooHigh: true, count: 0, loading: false },
+    ]),
+    true,
+    'its lines still count for the ceiling',
+  );
+});
+
 test('coverage asks for no tiles before the key status is known, and none without a key', async (t) => {
   for (const configured of [false, true]) {
     const status = deferred();
@@ -1185,7 +1210,7 @@ test('with no Mapillary token, the layer points at Street View, on Google 3D onl
   const stats = layer.getStats();
   assert.equal(stats.keyRequired, true);
   assert.deepEqual(stats.keyAlternatives, [
-    { id: 'google', label: 'GOOGLE STREET VIEW', requiresKeyId: 'google-maps' },
+    { id: 'google', label: 'Google Street View', requiresKeyId: 'google-maps' },
   ]);
   assert.deepEqual(layer.getUIState().keyAlternatives, stats.keyAlternatives);
   stack.switchTo('esri-imagery');
@@ -1973,7 +1998,7 @@ test('show_street_level opens a KartaView photo, and a plain link opens it at on
     nearestImage: async () => nearest,
   });
   kartaview.name = 'KartaView';
-  kartaview.label = 'KARTAVIEW';
+  kartaview.label = 'KartaView';
   kartaview.defaultOn = false;
   // As the real provider: 360° / flat and SINCE (the setFilter log stays in
   // the fake's closure).
@@ -2058,7 +2083,7 @@ test('show_street_level switches from KartaView to Panoramax and opens its photo
     nearestImage: async () => 'px-1',
   });
   panoramax.name = 'Panoramax';
-  panoramax.label = 'PANORAMAX';
+  panoramax.label = 'Panoramax';
   panoramax.defaultOn = false;
   const { layer, viewer } = await enabledLayer(t, [
     mapillary,

@@ -194,6 +194,336 @@ export function motionPositionAt(segment, pos, clock, result) {
   }
 }
 
+const LERP = 1;
+const ARC = 2;
+// Anything else (a point that is not numbers, an unknown kind): read
+// through `motionPositionAt` itself, as it always was.
+const AS_EVALUATED = 4;
+const isNumberPoint = (p) =>
+  typeof p?.x === 'number' &&
+  typeof p.y === 'number' &&
+  typeof p.z === 'number';
+
+/** `copy`'s segment, packed for `fillLerpFrom` and `fillArcFrom`. */
+const PACKED_SCRATCH = new Float64Array(10);
+
+/**
+ * One icon's motion, kept in a shape of its own for reading every frame:
+ * its segment's numbers (and its own position) copied in once, with what
+ * does not change with time (a lerp's span and leg, an arc's turn rate and
+ * east-north-up axes) worked out then. `at` gives bit for bit what
+ * `motionPositionAt` gives for the segment and position it was filled from.
+ * Only lerps and arcs are kept (their points are never written in place);
+ * a hold, no segment, or anything not plain numbers is read live through
+ * `motionPositionAt`.
+ *
+ * Segments are built in several places, each a literal of its own shape, and
+ * their points come as `{x, y, z}` literals, `Vec3`s or Cartesians: read
+ * straight from them, a line of the evaluator sees many shapes, which boxes
+ * every number it reads. Read from here, every line sees this one class.
+ */
+export class MotionPath {
+  constructor() {
+    // What it was filled from (`fill`), by identity.
+    this.segment = null;
+    this.pos = null;
+    this.filled = false;
+    this.kind = AS_EVALUATED;
+    // A lerp: its start time, span, start point and leg.
+    this.t0 = 0;
+    this.span = 1;
+    this.fromX = 0;
+    this.fromY = 0;
+    this.fromZ = 0;
+    this.legX = 0;
+    this.legY = 0;
+    this.legZ = 0;
+    // An arc: its clamp, turn rate, speed, start heading, climb, fix and the
+    // fix's east, north and up axes.
+    this.minDtS = 0;
+    this.maxDtS = 0;
+    this.omega = 0;
+    this.speed = 0;
+    this.heading0 = 0;
+    this.climb = 0;
+    this.fixX = 0;
+    this.fixY = 0;
+    this.fixZ = 0;
+    this.ex = 0;
+    this.ey = 0;
+    this.ez = 0;
+    this.nx = 0;
+    this.ny = 0;
+    this.nz = 0;
+    this.ux = 0;
+    this.uy = 0;
+    this.uz = 0;
+  }
+
+  /**
+   * Copy in `segment` (undefined: none) and the item's own `pos`. Numbers
+   * are stored as numbers (`+v`), which each reads as the evaluator's
+   * arithmetic would.
+   * @param {import('../contract/draw').MotionSegment|undefined} segment
+   * @param {import('../contract/common').Position} pos
+   */
+  fill(segment, pos) {
+    // Filled only once the copy is whole: a fill that throws leaves it to
+    // be filled again on the next read.
+    this.filled = false;
+    this.copy(segment, pos);
+    this.segment = segment;
+    this.pos = pos;
+    this.filled = true;
+  }
+
+  /** `fill`'s copy (see there). */
+  copy(segment, pos) {
+    switch (segment?.kind) {
+      case 'lerp': {
+        if (!isNumberPoint(segment.from) || !isNumberPoint(segment.to)) {
+          this.kind = AS_EVALUATED;
+          return;
+        }
+        const { from, to } = segment;
+        // Every field read before the scratch is written: a getter that
+        // fills another path would write the scratch first.
+        const fx = from.x;
+        const fy = from.y;
+        const fz = from.z;
+        const tx = to.x;
+        const ty = to.y;
+        const tz = to.z;
+        const t0 = segment.t0;
+        const t1 = segment.t1;
+        const packed = PACKED_SCRATCH;
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = tx;
+        packed[4] = ty;
+        packed[5] = tz;
+        packed[6] = t0;
+        packed[7] = t1;
+        this.fillLerpFrom(packed, 0);
+        return;
+      }
+      case 'arc': {
+        if (!isNumberPoint(segment.fix)) {
+          this.kind = AS_EVALUATED;
+          return;
+        }
+        const { fix } = segment;
+        // As the lerp's: read first. A falsy value is 0, as the evaluator
+        // takes it; any other is its number (NaN for one that is not).
+        const fx = fix.x;
+        const fy = fix.y;
+        const fz = fix.z;
+        const t0 = segment.t0;
+        const minDtS = segment.minDtS;
+        const maxDtS = segment.maxDtS;
+        const speed = segment.speedMps || 0;
+        const track = segment.trackDeg || 0;
+        const turn = segment.turnRateDps || 0;
+        const climb = segment.climbMps || 0;
+        const packed = PACKED_SCRATCH;
+        packed[0] = fx;
+        packed[1] = fy;
+        packed[2] = fz;
+        packed[3] = t0;
+        packed[4] = minDtS;
+        packed[5] = maxDtS;
+        packed[6] = speed;
+        packed[7] = track;
+        packed[8] = turn;
+        packed[9] = climb;
+        this.fillArcFrom(packed, 0, false);
+        return;
+      }
+      case 'hold':
+      case undefined:
+        // Read live through motionPositionAt: an item's own position may be
+        // written in place (a vessel's drawn position is), so it is not kept.
+        this.kind = AS_EVALUATED;
+        return;
+      default:
+        this.kind = AS_EVALUATED;
+    }
+  }
+
+  /**
+   * A lerp from `m[o..o+7]`, packed as from x, y, z, to x, y, z, t0, t1
+   * (`copy`'s arithmetic): a reader holding motion in typed columns fills a
+   * path from them, with no segment object and no number boxed into a call,
+   * and reads it with `atInto`.
+   * @param {Float64Array} m
+   * @param {number} o
+   */
+  fillLerpFrom(m, o) {
+    this.kind = LERP;
+    const t0 = m[o + 6];
+    this.t0 = t0;
+    this.span = Math.max(m[o + 7] - t0, LERP_STEP_MS);
+    this.fromX = m[o];
+    this.fromY = m[o + 1];
+    this.fromZ = m[o + 2];
+    this.legX = m[o + 3] - m[o];
+    this.legY = m[o + 4] - m[o + 1];
+    this.legZ = m[o + 5] - m[o + 2];
+  }
+
+  /**
+   * An arc from `m[o..o+9]`, packed as fix x, y, z, t0, minDtS, maxDtS,
+   * speedMps, trackDeg, turnRateDps, climbMps, as `fillLerpFrom`. With
+   * `nanAsZero`, a NaN speed, track, turn rate or climb is 0, as the
+   * evaluator takes a segment's `NaN || 0`; without, the numbers are taken
+   * as they are (`copy` has made them so already).
+   * @param {Float64Array} m
+   * @param {number} o
+   * @param {boolean} [nanAsZero]
+   */
+  fillArcFrom(m, o, nanAsZero = true) {
+    this.kind = ARC;
+    this.t0 = m[o + 3];
+    this.minDtS = m[o + 4];
+    this.maxDtS = m[o + 5];
+    const speed = m[o + 6];
+    const track = m[o + 7];
+    const turn = m[o + 8];
+    const climb = m[o + 9];
+    let omega = (nanAsZero ? turn || 0 : turn) * DEG;
+    if (Math.abs(omega) < STRAIGHT_BELOW_RAD_PER_S) omega = 0;
+    this.omega = omega;
+    this.speed = nanAsZero ? speed || 0 : speed;
+    this.heading0 = (nanAsZero ? track || 0 : track) * DEG;
+    this.climb = nanAsZero ? climb || 0 : climb;
+    const fx = m[o];
+    const fy = m[o + 1];
+    const fz = m[o + 2];
+    this.fixX = fx;
+    this.fixY = fy;
+    this.fixZ = fz;
+    if (Math.abs(fx - 0) <= EPSILON14 && Math.abs(fy - 0) <= EPSILON14) {
+      // At a pole: east is +y, north points away from the pole.
+      const sign = Math.sign(fz) || 1;
+      this.ex = 0;
+      this.ey = 1;
+      this.ez = 0;
+      this.nx = -sign;
+      this.ny = 0;
+      this.nz = 0;
+      this.ux = 0;
+      this.uy = 0;
+      this.uz = sign;
+    } else {
+      const r = WGS84.oneOverRadiiSquared;
+      const gx = fx * r.x;
+      const gy = fy * r.y;
+      const gz = fz * r.z;
+      const gm = Math.sqrt(gx * gx + gy * gy + gz * gz);
+      const ux = gx / gm;
+      const uy = gy / gm;
+      const uz = gz / gm;
+      const ax = -fy;
+      const ay = fx;
+      const am = Math.sqrt(ax * ax + ay * ay + 0 * 0);
+      const ex = ax / am;
+      const ey = ay / am;
+      const ez = 0 / am;
+      this.ex = ex;
+      this.ey = ey;
+      this.ez = ez;
+      this.nx = uy * ez - uz * ey;
+      this.ny = uz * ex - ux * ez;
+      this.nz = ux * ey - uy * ex;
+      this.ux = ux;
+      this.uy = uy;
+      this.uz = uz;
+    }
+  }
+
+  /**
+   * `at` for a lerp or an arc, into `out[at..at+2]`: a typed array's
+   * numbers are written without allocating, whatever objects other callers
+   * give `at`. False (and nothing written) for a path read as evaluated.
+   * @param {MotionClock} clock
+   * @param {Float64Array} out
+   * @param {number} [offset]
+   * @returns {boolean}
+   */
+  atInto(clock, out, offset = 0) {
+    const t = clock.t;
+    switch (this.kind) {
+      case LERP: {
+        const f = Math.min(1, Math.max(0, (t - this.t0) / this.span));
+        out[offset] = this.fromX + this.legX * f;
+        out[offset + 1] = this.fromY + this.legY * f;
+        out[offset + 2] = this.fromZ + this.legZ * f;
+        return true;
+      }
+      case ARC: {
+        const dt = Math.min(
+          this.maxDtS,
+          Math.max(this.minDtS, (t - this.t0) / 1000),
+        );
+        const half = this.omega * dt * 0.5;
+        const sincHalf =
+          Math.abs(half) < 1e-4 ? 1 - (half * half) / 6 : Math.sin(half) / half;
+        const reach = this.speed * dt * sincHalf;
+        const heading = this.heading0 + half;
+        const e = reach * Math.sin(heading);
+        const n = reach * Math.cos(heading);
+        const u = this.climb * dt;
+        out[offset] = this.fixX + this.ex * e + this.nx * n + this.ux * u;
+        out[offset + 1] = this.fixY + this.ey * e + this.ny * n + this.uy * u;
+        out[offset + 2] = this.fixZ + this.ez * e + this.nz * n + this.uz * u;
+        return true;
+      }
+      default:
+        return false;
+    }
+  }
+
+  /**
+   * Where the icon is at `clock.t`, into `result` (a new object without).
+   * @param {MotionClock} clock
+   * @param {{x: number, y: number, z: number}} [result]
+   */
+  at(clock, result) {
+    const t = clock.t;
+    const out = result || { x: 0, y: 0, z: 0 };
+    switch (this.kind) {
+      case LERP: {
+        const f = Math.min(1, Math.max(0, (t - this.t0) / this.span));
+        out.x = this.fromX + this.legX * f;
+        out.y = this.fromY + this.legY * f;
+        out.z = this.fromZ + this.legZ * f;
+        return out;
+      }
+      case ARC: {
+        const dt = Math.min(
+          this.maxDtS,
+          Math.max(this.minDtS, (t - this.t0) / 1000),
+        );
+        const half = this.omega * dt * 0.5;
+        const sincHalf =
+          Math.abs(half) < 1e-4 ? 1 - (half * half) / 6 : Math.sin(half) / half;
+        const reach = this.speed * dt * sincHalf;
+        const heading = this.heading0 + half;
+        const e = reach * Math.sin(heading);
+        const n = reach * Math.cos(heading);
+        const u = this.climb * dt;
+        out.x = this.fixX + this.ex * e + this.nx * n + this.ux * u;
+        out.y = this.fixY + this.ey * e + this.ny * n + this.uy * u;
+        out.z = this.fixZ + this.ez * e + this.nz * n + this.uz * u;
+        return out;
+      }
+      default:
+        return motionPositionAt(this.segment, this.pos, clock, result);
+    }
+  }
+}
+
 /**
  * The segment's own course at `t`, unwrapped (before any glide), from its
  * start course in [0, 360).

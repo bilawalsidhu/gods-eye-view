@@ -48,9 +48,11 @@ export function createRendering({ state: layerState, parts }) {
       layerState._heatSet?.clear();
       layerState._heatOverSet?.clear();
       if (layerState._heatAlphaModulated) {
-        layerState._heatOverSet?.setOptions?.({ alpha: 1 });
-        layerState._heatSet?.setOptions?.({ alpha: 1 });
+        const baseAlpha = layerState._detailOpacity ?? 1;
+        layerState._heatOverSet?.setOptions?.({ alpha: baseAlpha });
+        layerState._heatSet?.setOptions?.({ alpha: baseAlpha });
         layerState._heatAlphaModulated = false;
+        layerState._detailHeatPulseFactor = 1;
       }
     }
     layerState._heatJam = [];
@@ -188,9 +190,11 @@ export function createRendering({ state: layerState, parts }) {
       ...underByBucket.jam,
     ];
     if (layerState._heatAlphaModulated) {
-      layerState._heatOverSet?.setOptions?.({ alpha: 1 });
-      layerState._heatSet.setOptions?.({ alpha: 1 });
+      const baseAlpha = layerState._detailOpacity ?? 1;
+      layerState._heatOverSet?.setOptions?.({ alpha: baseAlpha });
+      layerState._heatSet.setOptions?.({ alpha: baseAlpha });
       layerState._heatAlphaModulated = false;
+      layerState._detailHeatPulseFactor = 1;
     }
     if (underItems.length || layerState._heatLineCount)
       layerState._heatSet.set(underItems);
@@ -200,6 +204,12 @@ export function createRendering({ state: layerState, parts }) {
     layerState._heatJam = jamItems;
     layerState._heatJamStyle = styles.jam;
     layerState._heatLineCount = kept.length;
+    const heatVisible =
+      layerState._enabled &&
+      layerState._heatLineCount > 0 &&
+      (layerState._detailOpacity ?? 1) > 0.02;
+    if (layerState._heatSet) layerState._heatSet.show = heatVisible;
+    if (layerState._heatOverSet) layerState._heatOverSet.show = heatVisible;
     parts.animation.syncRenderDemand?.();
     if (candidates.length > kept.length) {
       console.log(
@@ -239,7 +249,10 @@ export function createRendering({ state: layerState, parts }) {
       layerState._heatOverSet &&
       typeof layerState._heatOverSet.setOptions === 'function'
     ) {
-      layerState._heatOverSet.setOptions({ alpha: factor });
+      layerState._detailHeatPulseFactor = factor;
+      layerState._heatOverSet.setOptions({
+        alpha: factor * (layerState._detailOpacity ?? 1),
+      });
       layerState._heatAlphaModulated = true;
       return;
     }
@@ -399,6 +412,7 @@ export function createRendering({ state: layerState, parts }) {
 
     parts.retention.refreshCounts();
     layerState._lastUpdate = Date.now();
+    layerState._detailHooks?.onDetailChange?.();
     console.log(
       `[Data:Traffic] ${label}: ${layerState._count} dots (roads=${roads.length}, alt=${Math.round(altitude)}m)`,
     );

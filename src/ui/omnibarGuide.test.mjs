@@ -14,6 +14,9 @@ import {
   layerSettingsGuide,
   startGuide,
 } from './omnibarGuide.js';
+import { coverStartPanels, startColumn } from './coveredStartPanels.js';
+import { useVoiceStore } from './stores/voice.js';
+import { applicationPinia } from './vueRuntime.js';
 import { CAMERA_SETTINGS_EVENT } from './contextEvents.js';
 import { assertSameNode } from '../testSupport/domAssert.mjs';
 import { until as untilHolds } from '../testSupport/until.mjs';
@@ -83,6 +86,42 @@ test('the walk is the last of the body, takes focus and gives it back', async (t
   close.click();
   assert.equal($('.gev-guide'), null);
   assert.equal(document.activeElement, field);
+});
+
+test('a step pointing into side panels that chat covers uncovers them', async (t) => {
+  const { target } = fixture(t);
+  const stack = document.body.appendChild(document.createElement('div'));
+  stack.id = 'left-panel-stack';
+  const button = stack.appendChild(document.createElement('button'));
+  let steps = 0;
+  t.after(coverStartPanels(() => steps++));
+  startGuide([
+    { targets: () => [target], text: () => 'Elsewhere' },
+    { targets: () => [button], text: () => 'Open Data Layers' },
+  ]);
+  await settle();
+  assert.equal(steps, 0);
+  $('.gev-guide-next').click();
+  await settle();
+  assert.equal(steps, 1);
+});
+
+test('the screen edge step has chat leave the column that hides its switch', async (t) => {
+  fixture(t);
+  const voice = useVoiceStore(applicationPinia());
+  const { controls } = voice;
+  const sent = [];
+  voice.controls = { emit: (name) => sent.push(name) };
+  t.after(() => {
+    startColumn.value = null;
+    voice.controls = controls;
+  });
+  const step = FEATURE_GUIDES.edge().at(-1);
+  await step.prepare();
+  assert.deepEqual(sent, [], 'nothing to leave');
+  startColumn.value = { top: 97, bottom: 431, start: 36, width: 394 };
+  await step.prepare();
+  assert.deepEqual(sent, ['chat-step-aside']);
 });
 
 test('the status line says each step once, and each step draws new progress', async (t) => {
@@ -297,9 +336,14 @@ test('Esc closes the enlarged camera preview before it ends the guide', async (t
   await settle();
   assert.equal($('.cctv-popup'), null);
   assert.ok($('.gev-guide'), 'the guide stays open');
+  const dialog = document.body.appendChild(document.createElement('div'));
+  dialog.setAttribute('role', 'dialog');
+  dialog.setAttribute('aria-modal', 'true');
+  dialog.hidden = true;
+  t.after(() => dialog.remove());
   esc($('.gev-guide-callout'));
   await settle();
-  assert.equal($('.gev-guide'), null);
+  assert.ok(!$('.gev-guide'), 'a hidden dialog leaves Escape to the guide');
 });
 
 function visualPanel() {

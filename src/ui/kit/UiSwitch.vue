@@ -1,7 +1,10 @@
 <script setup>
 import { computed } from 'vue';
 
-// The kit's on/off switch: a `role="switch"` button whose `aria-checked`
+// The kit's sliding switch, for a setting that changes how the app behaves
+// (Smart layers, Hop between cameras). Something the map or the screen shows,
+// or that plays, is a UiToggle instead; toggles.test.mjs lists every switch
+// with its reason. It is a `role="switch"` button whose `aria-checked`
 // shows the state and whose knob slides across a pill track. The state is
 // `modelValue` (v-model) or `checked`, so an owner that applies the change
 // itself, as a rail card does through its params, passes `checked` and
