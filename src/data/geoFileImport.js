@@ -1203,15 +1203,32 @@ export function parseXml(text, what) {
   return doc;
 }
 
-/** Decode XML bytes, honouring a UTF-16 byte-order mark. */
+/**
+ * Decode XML bytes, honouring a UTF-16 byte-order mark. Bytes that are not
+ * UTF-8 are read in the encoding their XML declaration names.
+ */
 export function decodeXml(bytes) {
-  const encoding =
-    bytes[0] === 0xff && bytes[1] === 0xfe
-      ? 'utf-16le'
-      : bytes[0] === 0xfe && bytes[1] === 0xff
-        ? 'utf-16be'
-        : 'utf-8';
-  return new TextDecoder(encoding).decode(bytes);
+  if (bytes[0] === 0xff && bytes[1] === 0xfe)
+    return new TextDecoder('utf-16le').decode(bytes);
+  if (bytes[0] === 0xfe && bytes[1] === 0xff)
+    return new TextDecoder('utf-16be').decode(bytes);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    // Not UTF-8: the declaration, itself plain ASCII, says what it is.
+  }
+  const head = new TextDecoder().decode(bytes.subarray(0, 200));
+  // A declaration readable here cannot be UTF-16, whatever it says.
+  const label =
+    /^<\?xml\s[^>]*?\sencoding\s*=\s*["'](?!utf-16)([\w.:-]+)["']/i.exec(
+      head,
+    )?.[1];
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    // An encoding the platform does not know.
+    return new TextDecoder().decode(bytes);
+  }
 }
 
 function checkLocalImages(doc, entries = new Map(), main = '') {

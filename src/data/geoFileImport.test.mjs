@@ -4,6 +4,7 @@ import { deflateRawSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import {
+  decodeXml,
   GeoImportError,
   repairKmlRootNamespaces,
   loadGeoFile,
@@ -770,6 +771,29 @@ test('blocked icon sources fall back to local pins without changing intentional 
 
 const trkpt = (lat, lon, time) =>
   xmlEl('trkpt', { lat, lon }, time ? [xmlEl('time', {}, time)] : []);
+
+test('XML that is not UTF-8 is read in the encoding it declares', () => {
+  const xml = (encoding, name) =>
+    Uint8Array.from(
+      Buffer.from(
+        `<?xml version="1.0" encoding="${encoding}"?><gpx><name>${name}</name></gpx>`,
+        'latin1',
+      ),
+    );
+  assert.match(decodeXml(xml('ISO-8859-1', 'Château')), /<name>Château</);
+  // 0x80 is the euro sign in windows-1252.
+  assert.match(decodeXml(xml('windows-1252', '5 \x80')), /<name>5 €</);
+  // UTF-8 bytes stay UTF-8 under a wrong declaration.
+  assert.match(
+    decodeXml(
+      bytes('<?xml version="1.0" encoding="ISO-8859-1"?><a>Zürich</a>'),
+    ),
+    /<a>Zürich</,
+  );
+  // A wrong or unknown label still leaves the rest of the file readable.
+  for (const encoding of ['UTF-8', 'utf-16', 'x-nonsense'])
+    assert.match(decodeXml(xml(encoding, 'Château')), /<name>Ch\uFFFDteau</);
+});
 
 test('GPX keeps each track segment as its own line, names as text, no times', () => {
   const doc = xmlDoc(
