@@ -1,0 +1,285 @@
+{
+  "note": "Recorded 2026-12-13 from https://meri.digitraffic.fi/api/ais/v1/locations and /vessels through server/providers/vessels/digitraffic.js, trimmed to nine vessels. Fintraffic / digitraffic.fi, CC BY 4.0.",
+  "recordedAt": "2026-12-13T08:41:40Z",
+  "locations": {
+    "type": "FeatureCollection",
+    "dataUpdatedTime": "2026-12-13T08:41:40Z",
+    "features": [
+      {
+        "mmsi": 245250000,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            19.692477,
+            59.31016
+          ]
+        },
+        "properties": {
+          "mmsi": 245250000,
+          "sog": 10.6,
+          "cog": 211.6,
+          "navStat": 0,
+          "rot": 0,
+          "posAcc": false,
+          "raim": false,
+          "heading": 210,
+          "timestamp": 54,
+          "timestampExternal": 1797151196107
+        }
+      },
+      {
+        "mmsi": 265073000,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            20.290847,
+            63.204548
+          ]
+        },
+        "properties": {
+          "mmsi": 265073000,
+          "sog": 12.6,
+          "cog": 193.8,
+          "navStat": 0,
+          "rot": 0,
+          "posAcc": false,
+          "raim": false,
+          "heading": 193,
+          "timestamp": 28,
+          "timestampExternal": 1797151290070
+        }
+      },
+      {
+        "mmsi": 229090000,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            18.610568,
+            59.555285
+          ]
+        },
+        "properties": {
+          "mmsi": 229090000,
+          "sog": 10.7,
+          "cog": 238.4,
+          "navStat": 0,
+          "rot": 5,
+          "posAcc": true,
+          "raim": false,
+          "heading": 238,
+          "timestamp": 0,
+          "timestampExternal": 1797151141130
+        }
+      },
+      {
+        "mmsi": 230014910,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            25.141813,
+            60.164903
+          ]
+        },
+        "properties": {
+          "mmsi": 230014910,
+          "sog": 15.1,
+          "cog": 269.4,
+          "navStat": 0,
+          "rot": -127,
+          "posAcc": false,
+          "raim": false,
+          "heading": 260,
+          "timestamp": 40,
+          "timestampExternal": 1797151299419
+        }
+      },
+      {
+        "mmsi": 276675000,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            24.716187,
+            59.457982
+          ]
+        },
+        "properties": {
+          "mmsi": 276675000,
+          "sog": 0.0,
+          "cog": 360.0,
+          "navStat": 5,
+          "rot": -128,
+          "posAcc": true,
+          "raim": true,
+          "heading": 511,
+          "timestamp": 59,
+          "timestampExternal": 1797151139768
+        }
+      },
+      {
+        "mmsi": 265048080,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            19.081467,
+            59.752182
+          ]
+        },
+        "properties": {
+          "mmsi": 265048080,
+          "sog": 0.1,
+          "cog": 342.3,
+          "navStat": 0,
+          "rot": 18,
+          "posAcc": true,
+          "raim": false,
+          "heading": 16,
+          "timestamp": 42,
+          "timestampExternal": 1797149743825
+        }
+      },
+      {
+        "mmsi": 219029880,
+        "type": "Feature",
+        "geometry": {
+          "type": "Point",
+          "coordinates": [
+            19.598582,
+            59.219902
+          ]
+        },
+        "properties": {
+          "mmsi": 219029880,
+          "sog": 12.0,
+          "cog": 208.7,
+          "navStat": 0,
+          "rot": 0,
+          "posAcc": true,
+          "raim": false,
+          "heading": 208,
+          "timestamp": 15,
+          "timestampExternal": 1797145037370
+        }
+      }
+    ]
+  },
+  "vessels": [
+    {
+      "callSign": "PBBA",
+      "destination": "MACAS",
+      "draught": 71,
+      "eta": 834624,
+      "imo": 9225586,
+      "mmsi": 245250000,
+      "name": "DIEZEBORG",
+      "posType": 1,
+      "referencePointA": 122,
+      "referencePointB": 11,
+      "referencePointC": 7,
+      "referencePointD": 9,
+      "shipType": 70,
+      "timestamp": 1797148472283
+    },
+    {
+      "callSign": "SBEA",
+      "destination": "SE NRK",
+      "draught": 86,
+      "eta": 816158,
+      "imo": 1042471,
+      "mmsi": 265073000,
+      "name": "MARINUS",
+      "posType": 1,
+      "referencePointA": 122,
+      "referencePointB": 25,
+      "referencePointC": 2,
+      "referencePointD": 20,
+      "shipType": 80,
+      "timestamp": 1797151252108
+    },
+    {
+      "callSign": "9HA3062",
+      "destination": "SESTO",
+      "draught": 84,
+      "eta": 813470,
+      "imo": 9641730,
+      "mmsi": 229090000,
+      "name": "MEIN SCHIFF 3",
+      "posType": 3,
+      "referencePointA": 37,
+      "referencePointB": 257,
+      "referencePointC": 19,
+      "referencePointD": 20,
+      "shipType": 60,
+      "timestamp": 1797149825740
+    },
+    {
+      "callSign": "OJ7605",
+      "destination": "",
+      "draught": 0,
+      "eta": 1596,
+      "imo": 0,
+      "mmsi": 230014910,
+      "name": "MT1310",
+      "posType": 1,
+      "referencePointA": 16,
+      "referencePointB": 2,
+      "referencePointC": 3,
+      "referencePointD": 2,
+      "shipType": 90,
+      "timestamp": 1797150577820
+    },
+    {
+      "callSign": "ES2677",
+      "destination": "HUNDIPEA",
+      "draught": 18,
+      "eta": 0,
+      "imo": 0,
+      "mmsi": 276675000,
+      "name": "AHTO-25",
+      "posType": 15,
+      "referencePointA": 12,
+      "referencePointB": 5,
+      "referencePointC": 2,
+      "referencePointD": 2,
+      "shipType": 50,
+      "timestamp": 1797151356505
+    },
+    {
+      "callSign": "OZQY2",
+      "destination": "SEGOT",
+      "draught": 76,
+      "eta": 817600,
+      "imo": 9909651,
+      "mmsi": 219029880,
+      "name": "TERN FORS",
+      "posType": 1,
+      "referencePointA": 122,
+      "referencePointB": 25,
+      "referencePointC": 3,
+      "referencePointD": 19,
+      "shipType": 80,
+      "timestamp": 1797143227627
+    },
+    {
+      "callSign": "UBQF5",
+      "destination": "RU MMK > RU LED",
+      "draught": 90,
+      "eta": 811584,
+      "imo": 9372561,
+      "mmsi": 273330620,
+      "name": "TIMOFEY GUZHENKO ",
+      "posType": 15,
+      "referencePointA": 212,
+      "referencePointB": 45,
+      "referencePointC": 24,
+      "referencePointD": 10,
+      "shipType": 80,
+      "timestamp": 1797067749400
+    }
+  ]
+}

@@ -43,6 +43,25 @@ function makeContactsEngine(subject) {
   });
 }
 
+test('analyst: a ship type asked for in words matches the AIS codes live feeds send', async () => {
+  const ship = (id, shipType) => ({ id, lat: 30, lon: -97, shipType });
+  const ships = [ship('CRUDE', '80'), ship('GAS', 84), ship('TEXT', 'Oil Products Tanker'), ship('BOX', '70'), ship('UNSET', '0'), ship('NONE', null)];
+  const engine = createAnalystEngine({
+    getRecords: () => ships,
+    resolveRegionRing: async () => null,
+    getViewContext: () => ({ lat: 30, lon: -97, viewRadiusKm: 150 }),
+  });
+  const ask = (op, value) =>
+    engine.query({ layers: ['ais-live-vessels'], filters: [{ field: 'shipType', op, value }], limit: 50 });
+  const tankers = await ask('contains', 'tanker');
+  assert.equal(tankers.count, 3);
+  assert.deepEqual(tankers.unknownValues, [{ field: 'shipType', records: 2 }]);
+  assert.equal((await ask('eq', 'cargo')).count, 1);
+  assert.equal((await ask('eq', '80')).count, 1, 'a code still matches itself');
+  assert.equal((await ask('neq', '80')).count, 3);
+  assert.equal((await ask('neq', 'tanker')).count, 2, 'the cargo ship and the one typed in other words');
+});
+
 test('analyst: a radius query centers on the active contact, not the parked camera', async () => {
   // Field case: the Contacts panel counted a contact-centred window while the
   // camera sat off-coast at 441 km, so "how many within 250 km" answered from

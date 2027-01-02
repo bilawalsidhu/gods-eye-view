@@ -96,6 +96,11 @@ export function localeChunksPlugin() {
   };
 }
 
+// Match only the translator's catalog imports. The attribute may wrap, use
+// either quote style or have a trailing comma.
+const CATALOG_IMPORT =
+  /(\bimport\s*\(\s*['"]\.\/locales\/[\w-]+\.json['"])\s*,\s*\{\s*with\s*:\s*\{\s*type\s*:\s*['"]json['"]\s*,?\s*\}\s*,?\s*\}\s*,?\s*\)/g;
+
 /**
  * In dev, load a catalog as the module Vite makes of it. Vite's dev server
  * answers a JSON import with JavaScript, which a browser refuses for an import
@@ -108,10 +113,7 @@ export function devCatalogsPlugin() {
     apply: 'serve',
     transform(code, id) {
       if (!I18N_ID.test(id)) return null;
-      return {
-        code: code.replaceAll(/, \{ with: \{ type: 'json' \} \}/g, ''),
-        map: null,
-      };
+      return { code: code.replace(CATALOG_IMPORT, '$1)'), map: null };
     },
   };
 }

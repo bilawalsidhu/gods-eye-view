@@ -1,1 +1,0 @@
-- The assistant can find ships by length ("the largest ship in view") and show the ones that report no type (#2738).

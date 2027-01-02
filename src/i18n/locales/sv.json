@@ -5144,7 +5144,6 @@
   "{count} · last {when}": "{count} · senast {when}",
   "{count} · next {when}": "{count} · nästa {when}",
   "Back to the run": "Tillbaka till körningen",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Fartyg i realtid, över hela världen. AISStream tar inte emot nya nycklar och upphör den 31 dec 2026",
   "Imagery kind": "Bildtyp",
   "{name} day": "{name} · dag",
   "What am I seeing": "Vad ser jag",
@@ -5588,5 +5587,8 @@
   "Any strong earthquakes this week?": "Några kraftiga jordbävningar i veckan?",
   "Take me to Tokyo": "Ta mig till Tokyo",
   "Try “{example}”": "Prova ”{example}”",
-  "No recent questions": "Inga senaste frågor"
+  "No recent questions": "Inga senaste frågor",
+  "Finland and the Baltic only": "Endast Finland och Östersjön",
+  "Zoom in to load ships": "Zooma in för att ladda fartyg",
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
 }

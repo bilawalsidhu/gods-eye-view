@@ -15192,6 +15192,126 @@ test('AIS auto-fly ignores stale prior-viewport snapshot, waits for destination 
   assert.equal(card.coverageStatus, 'loading');
 });
 
+test('ships in a view too wide to load are never counted as none', async (t) => {
+  const { run, setSnapshot } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 500_000 },
+    appliedGeneration: 2,
+    loading: false,
+  });
+  setSnapshot({
+    status: 'zoom-in',
+    statusMessage: 'Zoom in to load ships',
+    appliedGeneration: 3,
+  });
+  const result = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.count, null);
+  assert.match(result.error, /Zoom in to load ships/);
+
+  // Of the view itself, the same; with ships held from before, a part.
+  const inView = { layers: ['ais-live-vessels'], scope: { kind: 'view' } };
+  const none = await run('analyst_query', inView);
+  assert.equal(none.count, null);
+  assert.match(none.error, /Zoom in to load ships/);
+  setSnapshot({}, [vesselRow('HORMUZ-1', '477111222')]);
+  const held = await run('analyst_query', inView);
+  assert.equal(held.count, 1);
+  assert.equal(held.complete, false);
+  assert.match(held.coverageNote, /Zoom in to load ships/);
+  const followUp = { followUp: true, sortBy: 'speedKts' };
+  const later = await run('analyst_query', followUp);
+  assert.equal(later.count, 1);
+  assert.equal(later.complete, false, 'a part stays a part');
+  // A refusal leaves the last answer to be followed up.
+  setSnapshot({}, []);
+  assert.equal((await run('analyst_query', inView)).count, null);
+  assert.equal((await run('analyst_query', followUp)).count, 1);
+});
+
+test('a layer that asks to zoom in does not hide that another is still loading', async (t) => {
+  t.mock.timers.enable({
+    apis: ['setTimeout', 'Date'],
+    now: 1_800_000_000_000,
+  });
+  const { run } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 300_000 },
+    appliedArea: SF_BBOX,
+    loading: true,
+    extraModules: {
+      bikeshare: {
+        getStats: () => ({
+          count: 0,
+          lastUpdate: Date.now(),
+          status: 'zoom-in',
+          statusMessage: 'Zoom in to load stations',
+        }),
+        getAnalystRecords: () => [],
+      },
+    },
+  });
+  const pending = run('analyst_query', {
+    layers: ['bikeshare', 'ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  let done = false;
+  pending.then(() => {
+    done = true;
+  });
+  for (let i = 0; i < 80 && !done; i++) {
+    await turns();
+    t.mock.timers.tick(1000);
+  }
+  const answer = await pending;
+  assert.deepEqual(answer.layersStillLoading, ['ais-live-vessels']);
+  assert.notEqual(answer.complete, true);
+  assert.match(JSON.stringify(answer), /Zoom in to load stations/);
+});
+
+test('layers that all ask to zoom in are refused together, and the last answer kept', async (t) => {
+  const { run, setSnapshot } = makeAisCoverageRunner(t, {
+    camera: { lat: 26.56, lon: 56.25, height: 300_000 },
+    appliedArea: { lat: 26.56, lon: 56.25, radiusKm: 400 },
+    loading: false,
+    rows: [vesselRow('HORMUZ-1', '477111222')],
+    extraModules: {
+      bikeshare: {
+        getStats: () => ({
+          count: 0,
+          lastUpdate: Date.now(),
+          status: 'zoom-in',
+          statusMessage: 'Zoom in to load stations',
+        }),
+        getAnalystRecords: () => [],
+      },
+    },
+  });
+  const before = await run('analyst_query', {
+    layers: ['ais-live-vessels'],
+    scope: { kind: 'view' },
+  });
+  assert.equal(before.count, 1);
+  setSnapshot(
+    { status: 'zoom-in', statusMessage: 'Zoom in to load ships' },
+    [],
+  );
+  const refused = await run('analyst_query', {
+    layers: ['bikeshare', 'ais-live-vessels'],
+    scope: { kind: 'region', name: 'Strait of Hormuz' },
+  });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.count, null);
+  assert.match(refused.error, /Zoom in to load stations/);
+  assert.match(refused.error, /Zoom in to load ships/);
+  const later = await run('analyst_query', {
+    followUp: true,
+    sortBy: 'speedKts',
+  });
+  assert.equal(later.count, 1);
+});
+
 test('a highlight in a place seen from far above flies down to it before it counts', async (t) => {
   const from = async (height) => {
     const { run, viewer } = makeAisCoverageRunner(t, {

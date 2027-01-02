@@ -5272,7 +5272,6 @@
   "{count} · last {when}": "{count} · último {when}",
   "{count} · next {when}": "{count} · paso {when}",
   "Back to the run": "Volver a la ejecución",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Buques en vivo, en todo el mundo. AISStream no admite claves nuevas y termina el 31 dic 2026",
   "Imagery kind": "Tipo de imagen",
   "{name} day": "Día de {name}",
   "What am I seeing": "Qué estoy viendo",
@@ -5776,5 +5775,8 @@
   "Any strong earthquakes this week?": "¿Ha habido terremotos fuertes esta semana?",
   "Take me to Tokyo": "Llévame a Tokio",
   "Try “{example}”": "Prueba «{example}»",
-  "No recent questions": "No hay preguntas recientes"
+  "No recent questions": "No hay preguntas recientes",
+  "Finland and the Baltic only": "Solo Finlandia y el Báltico",
+  "Zoom in to load ships": "Acércate para cargar los buques",
+  "feed settings rejected — {detail}": "configuración de la fuente rechazada — {detail}"
 }
