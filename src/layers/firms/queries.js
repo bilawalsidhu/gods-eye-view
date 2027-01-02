@@ -12,6 +12,7 @@ import { fireId } from './model.js';
 import {
   FIRMS_OVERLAY_SOURCE_ID,
   fireDetectionKey,
+  isFireDetectionKey,
   formatFrpMw,
 } from '../../data/firmsLabels.js';
 import {
@@ -191,7 +192,7 @@ export function createQueries({
         )
       : '';
     const confidence = numericConfidence(fire);
-    record.confidence = confidence ?? confidenceWord;
+    record.confidence = confidence ?? (confidenceWord || null);
     Object.defineProperty(record, 'presentation', {
       enumerable: false,
       value: {
@@ -239,6 +240,13 @@ export function createQueries({
     if (layerState._error) return { label: layerState._error };
     // Cached fires: the row says how old they are (or Cached), once.
     if (layerState._stale) return { label: '' };
+    const failed = layerState._sources?.filter((s) => s?.ok === false) || [];
+    if (failed.length)
+      return {
+        label: t('PARTIAL · {sources} unavailable', {
+          sources: failed.map((s) => s.source).join(', '),
+        }),
+      };
     if (Number.isFinite(layerState._at))
       return { label: firmsWindowLabel(layerState._at) };
     if (!layerState._lastUpdate) return { label: '' };
@@ -360,7 +368,7 @@ export function createQueries({
     // identifies the observed fire even when another fire shares its position.
     getContextRecord(key) {
       const sprite = key.startsWith('firms-');
-      if (!sprite && !key.startsWith('firms:')) return undefined;
+      if (!sprite && !isFireDetectionKey(key)) return undefined;
       if (!layerState._enabled) return null;
       if (sprite) {
         const fire = layerState._pickIndexById.get(key);
@@ -387,15 +395,17 @@ export function createQueries({
       const confidence = numericConfidence(fire);
       return {
         id: fireDetectionKey(fire),
-        // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
-        label: `Fire · FRP ${components.model.formatFrp(fire.frp)} MW`,
+        label: components.model.detectionLabel(fire),
         latitude: fire.lat,
         longitude: fire.lon,
         frp: fire.frp,
         confidencePct: confidence === null ? null : confidence * 100,
         observedAt:
           Number.isFinite(fire.acqMs) && fire.acqMs > 0 ? fire.acqMs : null,
-        source: fire.sensor || fire.satellite || null,
+        source:
+          fire.provider === 'conae-goes'
+            ? 'CONAE GOES'
+            : fire.sensor || fire.satellite || null,
       };
     },
 
@@ -538,6 +548,7 @@ export function createQueries({
         count: layerState._count,
         total: layerState._totalCount,
         cells: layerState._cellCount,
+        sources: layerState._sources,
         lastUpdate: layerState._lastUpdate,
         loading: layerState._loading,
         stale: layerState._stale,
@@ -577,8 +588,7 @@ export function createQueries({
         latitude: strongest.lat,
         longitude: strongest.lon,
         frp: strongest.frp,
-        // i18n-ignore: English entity label; the voice card translates it (shownEntityLabel)
-        label: `Fire · FRP ${components.model.formatFrp(strongest.frp)} MW`,
+        label: components.model.detectionLabel(strongest),
       };
     },
 

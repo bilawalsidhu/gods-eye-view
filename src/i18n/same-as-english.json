@@ -71,7 +71,10 @@
     "{n} MW",
     "HUD",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "de": [
     "1 h",
@@ -361,7 +364,10 @@
     "{n} min",
     "{n} ac",
     "{area} · {span}",
-    "key hint|NADIR"
+    "key hint|NADIR",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "es": [
     "1 h",
@@ -597,7 +603,9 @@
     "Visual",
     "{n} ac",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW"
   ],
   "fr": [
     "1 h",
@@ -916,7 +924,10 @@
     "Guide",
     "Style",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "it": [
     "1 h",
@@ -1210,7 +1221,10 @@
     "HUD",
     "{n} ac",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ja": [
     "1090 MHz",
@@ -1322,7 +1336,10 @@
     "Wikipedia",
     "HUD",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "pt": [
     "1 h",
@@ -1565,7 +1582,10 @@
     "HUD",
     "{n} ac",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "ru": [
     "1900–1945",
@@ -1628,7 +1648,8 @@
     "{utc} UTC",
     "KEYHOLE",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}"
   ],
   "sv": [
     "1 h",
@@ -1861,7 +1882,9 @@
     "{time} UTC",
     "{area} · {span}",
     "key hint|NADIR",
-    "key|Home"
+    "key|Home",
+    "{value} MW",
+    "FRP {value}"
   ],
   "uk": [
     "1900–1945",
@@ -1916,7 +1939,10 @@
     "{time} UTC",
     "{utc} UTC",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "zh-CN": [
     "1090 MHz",
@@ -2023,7 +2049,9 @@
     "km²",
     "{n} mm",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW"
   ],
   "zh-Hant": [
     "1090 MHz",
@@ -2130,7 +2158,10 @@
     "km²",
     "{n} mm",
     "{area} · {span}",
-    "key|Home"
+    "key|Home",
+    "FRP {value}",
+    "{value} MW",
+    "▲ {frp}"
   ],
   "he": [
     "1090 MHz",

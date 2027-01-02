@@ -46,6 +46,7 @@ export function adaptFirmsRecords(records, before = null) {
           fires.length,
           known.lat,
           known.lon,
+          known.provider,
           known.frp,
           known.confidence,
           known.confidenceIsNumeric,
@@ -70,18 +71,26 @@ export function adaptFirmsRecords(records, before = null) {
       Math.abs(lon) > 180
     )
       continue;
+    const conae = record.provider === 'conae-goes';
     fires.push(
       fireOf(
         fires.length,
         lat,
         lon,
-        finiteNumber(record.frp),
-        normalizeConfidence(record.confidence),
+        conae ? 'conae-goes' : 'firms',
+        conae ? optionalNumber(record.frp) : finiteNumber(record.frp),
+        conae ? null : normalizeConfidence(record.confidence),
         hasCoordinateValue(record.confidence) &&
           Number.isFinite(Number(record.confidence)),
-        finiteNumber(record.brightness),
+        conae
+          ? optionalNumber(record.brightness)
+          : finiteNumber(record.brightness),
         record.daynight === 'N',
-        parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),
+        conae
+          ? Number.isFinite(record.acqMs)
+            ? record.acqMs
+            : 0
+          : parseAcquisitionMs(record.acqDate, record.acqTime, acqCache),
         normalizeSensor(record.instrument),
         typeof record.satellite === 'string' ? record.satellite : '',
         null,
@@ -96,6 +105,7 @@ function fireOf(
   index,
   lat,
   lon,
+  provider,
   frp,
   confidence,
   confidenceIsNumeric,
@@ -110,6 +120,7 @@ function fireOf(
     index,
     lat,
     lon,
+    provider,
     frp,
     confidence,
     confidenceIsNumeric,
@@ -201,4 +212,10 @@ function hasCoordinateValue(value) {
     typeof value === 'number' ||
     (typeof value === 'string' && value.trim() !== '')
   );
+}
+
+function optionalNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
 }

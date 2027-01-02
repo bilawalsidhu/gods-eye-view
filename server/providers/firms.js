@@ -8,6 +8,7 @@ import {
   parseFirmsCsv,
   trailing24hWindow,
 } from '../../src/data/firmsCsv.js';
+import { createConaeGoesSource } from './conae-goes.js';
 import { acceptsGzip, encodedBody, gzipBody } from './common/compress.js';
 import { readResponseTextCapped, writeJsonAtomic } from './common/http.js';
 
@@ -152,8 +153,9 @@ export async function fetchFirms(
  *   GET /api/firms        → {fetchedAt, stale, ttlMs, sources, count, fires}
  *   GET /api/firms/status → {hasKey, lastFetch, count, stale, ttlMs, transactions}
  *
- * Keyless (no FIRMS_MAP_KEY): /api/firms → 503 {error:'no_key'}; status →
- * {hasKey:false}. Upstream is never touched without a key.
+ * CONAE_GOES_ENABLED=1 optionally adds CONAE GOES via an independent cache.
+ * Without a FIRMS key and without that opt-in, /api/firms returns no_key.
+ * NASA upstream is never touched without a key; status.hasKey refers to NASA.
  *
  * /api/firms answers the trailing 24 hours to now. A source may instead
  * answer the 24 hours to a set time, naming its end as `at` (epoch ms); the
@@ -190,6 +192,8 @@ export function firmsProxy() {
   let served = null;
 
   const mapKey = () => String(process.env.FIRMS_MAP_KEY || '').trim();
+  const conaeEnabled = () => process.env.CONAE_GOES_ENABLED === '1';
+  const conae = createConaeGoesSource();
 
   async function readDiskOnce() {
     if (diskChecked) return;
@@ -402,6 +406,38 @@ export function firmsProxy() {
       : null;
   }
 
+  async function getNasaEntry(key) {
+    const entry = mem;
+    if (entry && Date.now() - entry.at < TTL_MS) return { entry, stale: false };
+    // Stale or missing → refresh, single-flight (concurrent requests
+    // share one upstream pass). Capture the promise locally BEFORE
+    // awaiting: the .finally() nulls `inflight` the moment it settles.
+    if (!inflight) {
+      inflight = refreshUpstream(key)
+        .then(async (fresh) => {
+          // Serve the kept entry, so later requests reuse its body.
+          const kept = { ...fresh, minutes: minuteCounts(fresh.fires) };
+          mem = kept;
+          await writeDisk(fresh, kept.minutes);
+          return kept;
+        })
+        .catch((err) => {
+          console.warn(
+            `[firms-proxy] refresh failed (${err?.message || err}) — serving cache if any`,
+          );
+          return null;
+        })
+        .finally(() => {
+          inflight = null;
+        });
+    }
+    const pending = inflight;
+    const fresh = await pending;
+    if (fresh) return { entry: fresh, stale: false };
+    if (entry) return { entry, stale: true };
+    throw new Error('firms fetch failed and no cache available');
+  }
+
   const installMiddleware = (server) => {
     server.middlewares.use('/api/firms', async (req, res) => {
       const send = (status, body, headers = {}) => {
@@ -432,6 +468,7 @@ export function firmsProxy() {
           if (!key) {
             sendJson(200, {
               hasKey: false,
+              ...(conaeEnabled() ? { conae: conae.getStatus() } : {}),
               lastFetch: null,
               count: null,
               stale: false,
@@ -443,6 +480,7 @@ export function firmsProxy() {
           const transactions = await getTransactions(key);
           sendJson(200, {
             hasKey: true,
+            ...(conaeEnabled() ? { conae: conae.getStatus() } : {}),
             lastFetch: mem ? mem.at : null,
             count: mem ? mem.fires.length : null,
             stale: mem ? Date.now() - mem.at >= TTL_MS : false,
@@ -452,49 +490,72 @@ export function firmsProxy() {
           return;
         }
 
-        if (!key) {
+        if (!key && !conaeEnabled()) {
           sendJson(503, { error: 'no_key' });
           return;
         }
 
-        const entry = mem;
-        if (entry && Date.now() - entry.at < TTL_MS) {
-          await sendPayload(entry, false);
+        if (!conaeEnabled()) {
+          const nasa = await getNasaEntry(key).catch(() => null);
+          if (nasa) await sendPayload(nasa.entry, nasa.stale);
+          else
+            sendJson(502, {
+              error: 'firms fetch failed and no cache available',
+            });
           return;
         }
-        // Stale or missing → refresh, single-flight (concurrent requests
-        // share one upstream pass). Capture the promise locally BEFORE
-        // awaiting: the .finally() nulls `inflight` the moment it settles.
-        if (!inflight) {
-          inflight = refreshUpstream(key)
-            .then(async (fresh) => {
-              // Serve the kept entry, so later requests reuse its body.
-              const kept = { ...fresh, minutes: minuteCounts(fresh.fires) };
-              mem = kept;
-              await writeDisk(fresh, kept.minutes);
-              return kept;
-            })
-            .catch((err) => {
-              console.warn(
-                `[firms-proxy] refresh failed (${err?.message || err}) — serving cache if any`,
-              );
-              return null;
-            })
-            .finally(() => {
-              inflight = null;
-            });
-        }
-        const pending = inflight;
-        const fresh = await pending;
-        if (fresh) {
-          await sendPayload(fresh, false);
-        } else if (entry) {
-          await sendPayload(entry, true); // upstream down — stale beats empty
-        } else {
-          sendJson(502, {
-            error: 'firms fetch failed and no cache available',
+        const providers = [];
+        if (key)
+          providers.push({
+            name: 'NASA FIRMS',
+            load: async () => {
+              const { entry, stale } = await getNasaEntry(key);
+              return {
+                fetchedAt: entry.at,
+                sourceLabel: 'NASA FIRMS',
+                stale,
+                ttlMs: TTL_MS,
+                sources: entry.sources,
+                fires: filterTrailing24h(entry.fires, Date.now()),
+              };
+            },
           });
+        if (conaeEnabled())
+          providers.push({
+            name: 'CONAE GOES',
+            load: () => conae.getSnapshot(),
+          });
+        const results = await Promise.allSettled(
+          providers.map((p) => p.load()),
+        );
+        const snapshots = [];
+        const sources = [];
+        for (let i = 0; i < results.length; i++) {
+          const result = results[i];
+          if (result.status === 'fulfilled') {
+            snapshots.push(result.value);
+            sources.push(...result.value.sources);
+          } else {
+            sources.push({ source: providers[i].name, count: 0, ok: false });
+          }
         }
+        if (!snapshots.length) {
+          sendJson(502, { error: 'active fire sources unavailable', sources });
+          return;
+        }
+        const fires = [];
+        for (const snapshot of snapshots) {
+          for (const fire of snapshot.fires) fires.push(fire);
+        }
+        sendJson(200, {
+          fetchedAt: Math.min(...snapshots.map((s) => s.fetchedAt)),
+          sourceLabel: snapshots.map((s) => s.sourceLabel).join(' + '),
+          stale: snapshots.some((s) => s.stale),
+          ttlMs: Math.min(...snapshots.map((s) => s.ttlMs)),
+          sources,
+          count: fires.length,
+          fires,
+        });
       } catch (err) {
         console.warn('[firms-proxy] error:', err?.message || err);
         sendJson(500, { error: 'firms proxy error' });

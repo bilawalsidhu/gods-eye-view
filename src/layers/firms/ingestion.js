@@ -63,7 +63,13 @@ export function createIngestion({
       // The fires change in several steps below; listeners hear once, after.
       components.rendering.holdFireNews();
       layerState._keyRequired = false;
+      layerState._sources = Array.isArray(payload.sources)
+        ? payload.sources
+        : [];
+      // Preserve upstream partial-feed semantics: only an outright failed
+      // refresh sets error; named missing providers remain in sources.
       layerState._error = null;
+      layerState._sourceLabel = payload.sourceLabel || config.source;
       layerState._stale = Boolean(payload?.stale);
       // A snapshot of the 24 hours to a set time names it; one of the
       // trailing 24 hours to now does not.
