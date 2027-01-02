@@ -5,6 +5,7 @@ import {
   CALL_DEDUPE_MS,
   CALL_TURN_MS,
   SUPERSEDED_RESPONSE_MEMORY,
+  countedAreaGuidance,
   responseInstructionForToolResult,
   isGlobeViewRefusal,
   extractFunctionCalls,
@@ -1473,8 +1474,13 @@ export class RealtimeTurns {
     return true;
   }
 
+  /**
+   * A count's output says what area it covers itself: the reply's one
+   * instruction may be about another call, or that the tool rounds are spent.
+   */
   sendToolOutput(callId, result) {
     if (!callId || !this.dc || this.dc.readyState !== 'open') return false;
+    const responseGuidance = countedAreaGuidance(result).trim();
     return Boolean(
       this.sendRealtimeEvent(
         {
@@ -1482,7 +1488,9 @@ export class RealtimeTurns {
           item: {
             type: 'function_call_output',
             call_id: callId,
-            output: JSON.stringify(result),
+            output: JSON.stringify(
+              responseGuidance ? { ...result, responseGuidance } : result,
+            ),
           },
         },
         'client.function_call_output',

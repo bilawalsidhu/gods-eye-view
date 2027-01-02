@@ -43,6 +43,7 @@ export function createVesselLayer({ source, services, options = {} } = {}) {
     cards: parts.cards,
     photos: parts.photos,
     followsClock: () => followsClock(vesselState),
+    keepMissingMs: () => vesselState.timeline?.keepMissingMs?.(),
   });
 
   parts.ingestion = createIngestion({

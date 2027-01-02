@@ -34,6 +34,7 @@ import {
 import {
   DETECTION_STYLE,
   DETECTION_THEME_MAP,
+  onOverlayLook,
   SKY_PLATE_SCALE,
 } from '../overlays/worldOverlayTokens.js';
 import { skyBackdropFactorInto } from './iconOrientation.js';
@@ -44,6 +45,7 @@ import { stableIdentityHash } from './detectionCohort.js';
 import { iconNearFarScale } from './iconTrueSize.js';
 import { declareDetectionFields } from './detectionFields.js';
 import { FarContacts } from './detectionFar.js';
+import { DetectionOffView } from './detectionOffView.js';
 import {
   DetectionRowReader,
   FLAG_ALERT,
@@ -92,8 +94,9 @@ import {
   getSpotlightRevision,
   hasLayerSpotlight,
   isSpotlightActive,
-  isSpotlightReconciledHidden,
+  isSpotlightReconciledHiddenAt,
   isSpotlightReconciledMatch,
+  isSpotlightReconciledMatchAt,
   subscribeSpotlight,
 } from './spotlight.js';
 import {
@@ -1519,6 +1522,7 @@ function _packedFor(mod) {
 function _sourceOf(layer, query) {
   if (typeof layer.getDetectionSource !== 'function') return null;
   const source = layer.getDetectionSource(query);
+  if (source?.listing === true) _listingSource = source;
   return source && typeof source === 'object' && source.packed === false
     ? source
     : null;
@@ -2071,6 +2075,43 @@ function _readRow(cols, slot, rowIndex) {
   return true;
 }
 
+/** Which rows a sweep passes over as well outside the view. */
+const _offView = new DetectionOffView();
+
+/**
+ * Start `_offView` for this paint's sweep of its rows, the high contacts in
+ * view noted where group cells are drawn. A sensor that warps the view has
+ * every row read.
+ */
+function _beginOffView(vp, width, height, groupBrackets, rowCount) {
+  // Only a source's rows are passed over, a layer's rows being all of a kind.
+  let sourced = false;
+  for (let s = 0, start = 0; s < _spanCount && !sourced; s++) {
+    sourced = start < _spanEnds[s] && !_rowCols[start].packed;
+    start = _spanEnds[s];
+  }
+  if (_sensor.warp || !sourced) {
+    _offView.on = false;
+    return;
+  }
+  const cellMeters = groupBrackets ? _bracketGroups.cellMeters : 0;
+  if (!_offView.begin(vp, width, height, cellMeters)) return;
+  for (let i = 0; i < rowCount && _offView.on; i++) {
+    const cols = _rowCols[i];
+    if (cols.packed) {
+      const obj = cols.records[_rowSlot[i]];
+      if (!obj?.position) continue;
+      _readCandidate(obj);
+    } else {
+      const o = i * 3;
+      _candXYZ[0] = _rowXYZ[o];
+      _candXYZ[1] = _rowXYZ[o + 1];
+      _candXYZ[2] = _rowXYZ[o + 2];
+    }
+    _offView.noteHigh(cols, _rowSlot[i], _candXYZ);
+  }
+}
+
 /** A row's source id: a packed object's as detection names it, a slot's id. */
 function _rowSourceId(cols, slot, rowIndex) {
   if (!cols.packed) return cols.ids[slot];
@@ -2161,6 +2202,7 @@ let _paintFrameStamp = 0;
 /** The echo paths of a paint, one a band (see `_drawOverlay`). */
 const _echoPaths = new Array(ECHO_ALPHA_STEPS + 1);
 
+let _unsubscribeLook = null;
 /** Bumped by every detection style change (`setDetectionStyle`). */
 let _styleRevision = 0;
 let _boxSolveStamp = 0;
@@ -2380,6 +2422,9 @@ let _surfaceDepthFallbackReported = false;
  */
 const _lastLabelSolve = new Float64Array(1);
 let _labelSolveDirty = true;
+// The source still listing (`listing`) when last asked, or none: asked for
+// again at each solve, as a layer let go of may never say it has listed all.
+let _listingSource = null;
 let _lastDiagnostics = null;
 let _lastSolveSnapshot = {
   demandByLayer: {},
@@ -2995,6 +3040,7 @@ export function initDetection(viewer, layers, onModeChange, runNavigation) {
   setProtectedBracketLookup(lookupDetectionBracketForEntity);
   setLiveContactLookup(_overlapsLiveContact);
   setDetectionStyle('normal');
+  _unsubscribeLook = onOverlayLook(_onOverlayLook);
   _syncSurfaceVisibility();
   console.log('[Detection] Initialized');
 }
@@ -3251,6 +3297,7 @@ export function registerDetectionLayers(layers) {
  * that found nothing — they are emptied rather than keeping those alive.
  */
 function _releaseKeptPaintState() {
+  _listingSource = null;
   _bracketGroups.clear();
   _releaseRows();
   _releaseOrbitalSlots();
@@ -3368,6 +3415,8 @@ export function destroyDetection() {
   }
   _unsubscribeOpening?.();
   _unsubscribeOpening = null;
+  _unsubscribeLook?.();
+  _unsubscribeLook = null;
   if (_cockpitModeListener && typeof window !== 'undefined') {
     window.removeEventListener(
       'gev:cockpit-mode-changed',
@@ -3788,6 +3837,12 @@ export function setDetectionStyle(styleName) {
   setOverlayTheme(_themeName);
   // Host invalidation is frame-global, so one request repaints both lanes.
   _hostLane?.requestPaint();
+}
+
+/** The page changed theme: its brackets and labels are drawn again in it. */
+function _onOverlayLook() {
+  _styleRevision++;
+  setDetectionStyle(_themeName);
 }
 
 function _applySurfaceTheme() {
@@ -4236,7 +4291,7 @@ function _collectDetectableObjects(allGlyphs = false) {
       }
       packed.trim();
     }
-    if (allGlyphs && _rowCount > start) {
+    if (allGlyphs && (_rowCount > start || source?.listing === true)) {
       const range = (_collectedRanges[rangeCount] ??= {});
       rangeCount++;
       range.layer = layer;
@@ -4267,7 +4322,8 @@ function _refreshSources() {
     const layer = range.layer;
     if (layer._record?.enabled === false) continue;
     try {
-      layer.getDetectionSource(null);
+      const asked = layer.getDetectionSource(null);
+      if (asked?.listing === true) _listingSource = asked;
     } catch {
       // A layer can be unavailable during teardown.
       continue;
@@ -4367,20 +4423,6 @@ function _isTracked(obj) {
   return obj.skipLabel === true && obj.tracked !== false;
 }
 
-function _detectionSpotlightHidden(
-  spotlightActive,
-  isTracked,
-  layerId,
-  sourceId,
-  obj,
-) {
-  return (
-    spotlightActive &&
-    !isTracked &&
-    isSpotlightReconciledHidden(layerId, sourceId, obj)
-  );
-}
-
 function _detectionSpotlightMatched(
   spotlightActive,
   layerHasSpot,
@@ -4392,6 +4434,22 @@ function _detectionSpotlightMatched(
     spotlightActive &&
     layerHasSpot &&
     isSpotlightReconciledMatch(layerId, sourceId, obj)
+  );
+}
+
+/** `_detectionSpotlightMatched` for a row, whose record is read if needed. */
+function _rowSpotlightMatched(
+  spotlightActive,
+  layerHasSpot,
+  layerId,
+  sourceId,
+  cols,
+  slot,
+) {
+  return (
+    spotlightActive &&
+    layerHasSpot &&
+    isSpotlightReconciledMatchAt(layerId, sourceId, _spotRecord, cols, slot)
   );
 }
 
@@ -5358,12 +5416,13 @@ function _fillOrbitalScreen(splitIdx) {
           continue;
         if (!_insideSensorAperture(sx, sy, width, height)) continue;
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            false,
+          spotlightActive &&
+          isSpotlightReconciledHiddenAt(
             kept.layerId,
             ids[slot],
-            spotlightActive ? _spotRecord(source, slot) : null,
+            _spotRecord,
+            source,
+            slot,
           )
         )
           continue;
@@ -6624,12 +6683,13 @@ function _rowAmbientSurface(
   return (
     type !== 'SAT' &&
     !isTracked &&
-    !_detectionSpotlightMatched(
+    !_rowSpotlightMatched(
       spotlightActive,
       hasLayerSpotlight(layerId),
       layerId,
       sourceId,
-      spotlightActive ? _spotRecord(cols, slot) : null,
+      cols,
+      slot,
     )
   );
 }
@@ -8214,6 +8274,7 @@ function _drawOverlay(frame) {
   );
   const reuseCollected = allGlyphs && !shouldSolve && _collectedAllGlyphs;
   phaseBegin(PHASE_COLLECT);
+  if (shouldSolve) _listingSource = null;
   _rowsViewed = false;
   _rowsHeight = height;
   _collectOccluder = frame.occluder ?? null;
@@ -8504,6 +8565,7 @@ function _drawOverlay(frame) {
       // The range a source's row was last found in: its end, its layer.
       let rangeEnd = 0;
       let rangeLayer = null;
+      _beginOffView(viewProjection, width, height, groupBrackets, rowCount);
       for (let i = 0; i < rowCount; i++) {
         const cols = _rowCols[i];
         const slot = _rowSlot[i];
@@ -8625,17 +8687,28 @@ function _drawOverlay(frame) {
         } else {
           state = _lookupBoxState(_rowRecord(cols, slot), layerId, sourceId);
         }
+        // As a solve passes it over (`_solveOverlay`).
+        if (
+          !state &&
+          _offView.on &&
+          !cols.packed &&
+          !isTracked &&
+          _offView.passes(cols, slot, _candXYZ)
+        )
+          continue;
 
         // Spotlight isolate/exclude: skip hidden contacts on non-solve frames too
         // BEFORE `_bracketGroups.sample()` and bracket/glyph painting so cluster
         // badges never strobe between solve and non-solve frames.
         if (
-          _detectionSpotlightHidden(
-            spotlightActive,
-            isTracked,
+          spotlightActive &&
+          !isTracked &&
+          isSpotlightReconciledHiddenAt(
             layerId,
             sourceId,
-            spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
+            _spotRecord,
+            cols,
+            slot,
           )
         ) {
           if (state) _retireBoxState(state);
@@ -8884,12 +8957,13 @@ function _drawOverlay(frame) {
           continue;
         }
 
-        const isSpotMatchNonSolve = _detectionSpotlightMatched(
+        const isSpotMatchNonSolve = _rowSpotlightMatched(
           spotlightActive,
           hasLayerSpotlight(layerId),
           layerId,
           sourceId,
-          spotlightActive ? _spotRecord(cols, slot) : obj,
+          cols,
+          slot,
         );
         const nonSolveColor = _detectionSpotlightColor(
           isSpotMatchNonSolve,
@@ -9757,13 +9831,20 @@ function _drawOverlay(frame) {
   _drawScanlines(width, height, now);
   _drawModeBanner(pass.visibleCount, sampledCount);
   _releaseSweepRefs();
+  // A source's new list is all there: labels are picked from it even if
+  // nothing else asks for a paint.
+  if (_listingSource !== null && !_listingSource.listing) {
+    _listingSource = null;
+    if (!pass.didSolve) _labelSolveDirty = true;
+  }
   return {
     didSolve: pass.didSolve,
     solveMs: pass.solveMs,
     fadingCount,
     animatingCount: totalAnimatingLabels,
     animatingBoxCount,
-    solvePending: _labelSolveDirty || pass.settleRampPending,
+    solvePending:
+      _labelSolveDirty || pass.settleRampPending || _listingSource !== null,
     nextCooldownRetryAt: pass.nextCooldownRetryAt,
   };
 }
@@ -9911,6 +9992,13 @@ function _solveOverlay(pass) {
   // test it takes before needs one.
   const rowCount = pass.rowCount;
   phaseBegin(PHASE_SWEEP);
+  _beginOffView(
+    pass.viewProjection,
+    pass.width,
+    pass.height,
+    pass.groupBrackets,
+    rowCount,
+  );
   for (let i = 0; i < rowCount; i++) {
     const cols = _rowCols[i];
     const slot = _rowSlot[i];
@@ -9948,6 +10036,16 @@ function _solveOverlay(pass) {
       if (held !== undefined && held._boxState !== state)
         held._boxState = state;
     }
+    // Well outside the view, with no box to let go: nothing below is drawn
+    // or counted for it.
+    if (
+      !state &&
+      _offView.on &&
+      !cols.packed &&
+      (flags & FLAG_TRACKED) === 0 &&
+      _offView.passes(cols, slot, _candXYZ)
+    )
+      continue;
     // A glyph drawn at its level of detail, untracked, with no box and no
     // aircraft rect to give: the tests below only let a box go, and it has
     // none, before it is passed over (below).
@@ -10005,13 +10103,9 @@ function _solveOverlay(pass) {
     // Spotlight isolate/exclude: retire and skip hidden contacts BEFORE
     // viewport-clipped `_bracketGroups.sample()` and glyph/label sweeps.
     if (
-      _detectionSpotlightHidden(
-        pass.spotlightActive,
-        isTracked,
-        layerId,
-        sourceId,
-        pass.spotlightActive && !isTracked ? _spotRecord(cols, slot) : null,
-      )
+      pass.spotlightActive &&
+      !isTracked &&
+      isSpotlightReconciledHiddenAt(layerId, sourceId, _spotRecord, cols, slot)
     ) {
       if (state) _retireBoxState(state);
       continue;
@@ -10355,12 +10449,13 @@ function _solveOverlay(pass) {
         admissionAlpha >= 0.999 ? 8 : Math.floor(admissionAlpha * 8);
       _stampCohortHash(obj, layerId, sourceId);
     }
-    const isSpotMatch = _detectionSpotlightMatched(
+    const isSpotMatch = _rowSpotlightMatched(
       pass.spotlightActive,
       layerHasSpot,
       layerId,
       sourceId,
-      pass.spotlightActive ? _spotRecord(cols, slot) : obj,
+      cols,
+      slot,
     );
     const sweepColor = _detectionSpotlightColor(isSpotMatch, obj, color);
     if (state) {

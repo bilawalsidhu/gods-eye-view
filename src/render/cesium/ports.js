@@ -28,6 +28,7 @@ import {
   createCesiumQuery,
   disposeCesiumQuery,
   queryCapabilities,
+  surfaceWithin,
 } from './query.js';
 import { createCesiumQuality, gpuTimerOf } from './quality.js';
 import { screenModulationSupported } from './screenModulation.js';
@@ -527,7 +528,10 @@ export function createCesiumPorts(
           ? { pickPosition: (x, y) => query.pickPosition(x, y) }
           : {}),
         ...(typeof query.sampleHeightNow === 'function'
-          ? { sampleHeightNow: (p, o) => query.sampleHeightNow(p, o) }
+          ? {
+              sampleHeightNow: (p, o) => query.sampleHeightNow(p, o),
+              surfaceWithin: (p, m, o) => surfaceWithin(query, p, m, o),
+            }
           : {}),
       },
       // Where the draw port draws an item, at the scene clock's time.

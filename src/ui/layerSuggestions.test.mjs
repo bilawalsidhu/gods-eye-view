@@ -25,7 +25,7 @@ test('at globe view: satellites, flights and vessels', () => {
   ]);
 });
 
-test('Vessels is not suggested before the first successful update', () => {
+test('Vessels, which needs no key, is suggested before its first update', () => {
   const rows = ALL.map((layer) =>
     layer.id === 'ais-live-vessels'
       ? { ...layer, stats: { count: 0, lastUpdate: null } }
@@ -34,6 +34,7 @@ test('Vessels is not suggested before the first successful update', () => {
   assert.deepEqual(suggestLayers(rows, { globe: true }), [
     'satellites',
     'flights',
+    'ais-live-vessels',
   ]);
 });
 

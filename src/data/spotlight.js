@@ -12,11 +12,13 @@ import {
   AIRCRAFT_CLASS_LABELS,
   classifyAircraft,
 } from './aircraftClass.js';
+import { recordFrameTest } from '../geo/viewFrame.js';
 import { isAircraftLayer } from './aircraftLayerIds.js';
 import { aircraftCountryCode, countryCodeForName } from './aircraftCountry.js';
 import {
   hasNoVesselType,
   isVessel,
+  normalizeVesselType,
   vesselCategory,
   vesselKind,
 } from './vesselTypes.js';
@@ -766,10 +768,11 @@ export function readSpotlightRecordField(
     case 'courseDeg':
       return record.courseDeg ?? record.course;
     case 'shipType':
-      if (record.shipType !== undefined) return record.shipType;
-      if (record.vesselType !== undefined) return record.vesselType;
+      if (record.shipType !== undefined) return namedShipType(record.shipType);
+      if (record.vesselType !== undefined)
+        return namedShipType(record.vesselType);
       return record.type !== undefined && record.type !== 'SEA'
-        ? record.type
+        ? namedShipType(record.type)
         : undefined;
     case 'vesselCategory':
       if (typeof record.vesselCategory === 'string' && record.vesselCategory) {
@@ -833,6 +836,31 @@ export function readSpotlightRecordField(
     default:
       return record[field];
   }
+}
+
+/** A ship type as its feed sends it, or null for a code that names no type. */
+function namedShipType(type) {
+  if (type === undefined || type === null) return type;
+  return normalizeVesselType(type) ? type : null;
+}
+
+/**
+ * Whether a ship type passes a text filter. Live feeds send AIS codes ("80")
+ * and people ask for "tankers", so a code matches as itself and in words.
+ * @param {string|number|null|undefined} type
+ * @param {string} op `eq`, `neq` or `contains`.
+ * @param {string[]} lowerValues Lowercase values, any of which may match.
+ */
+export function matchesShipType(type, op, lowerValues) {
+  if (type === null || type === undefined) return false;
+  const raw = typeof type === 'string' ? type : String(type);
+  const words = normalizeVesselType(raw);
+  const matches =
+    op === 'contains' ? includesIgnoreCase : equalsTrimmedIgnoreCase;
+  for (const value of lowerValues) {
+    if (matches(raw, value) || matches(words, value)) return op !== 'neq';
+  }
+  return op === 'neq';
 }
 
 function readRecordField(record, field, layerId = null, refNowMs = null) {
@@ -1877,9 +1905,12 @@ function compileSpotlightRegion(region) {
     };
   }
 
-  if (compiledPolys.length === 0 && !bbox && !circle) return null;
+  const inFrame = recordFrameTest(region.frame);
+  if ('frame' in region && !inFrame) return () => false;
+  if (compiledPolys.length === 0 && !bbox && !circle && !inFrame) return null;
+  const framePoint = inFrame ? { lat: 0, lon: 0 } : null;
 
-  return (record) => {
+  return (record, layerId, entityId) => {
     const lat =
       typeof record.lat === 'number'
         ? record.lat
@@ -1900,6 +1931,11 @@ function compileSpotlightRegion(region) {
               : NaN;
     if (!Number.isFinite(lat) || !Number.isFinite(lon)) return false;
 
+    if (inFrame) {
+      framePoint.lat = lat;
+      framePoint.lon = lon;
+      if (!inFrame(layerId, record, entityId, framePoint)) return false;
+    }
     if (circle) {
       if (Math.abs(lat - circle.lat) > circle.latSpan) return false;
       let dLon = Math.abs(lon - circle.lon);
@@ -2056,7 +2092,9 @@ export function buildSpotlightPredicate(spec = {}) {
   // 0) Spatial region scoping (compiled polygon/bbox/radius)
   const regionCheck = compileSpotlightRegion(spec.region);
   if (regionCheck) {
-    checks.push((_layerId, record) => regionCheck(record));
+    checks.push((layerId, record, entityId) =>
+      regionCheck(record, layerId, entityId),
+    );
   }
 
   // 0b) Military-only aircraft guard (for multi-layer ['military', 'flights'] queries;
@@ -2498,6 +2536,16 @@ export function buildSpotlightPredicate(spec = {}) {
             continue;
           }
         }
+        if (field === 'shipType' && ['eq', 'neq', 'contains'].includes(op)) {
+          checks.push((layerId, record) =>
+            matchesShipType(
+              readRecordField(record, field, layerId),
+              op,
+              lowerValues,
+            ),
+          );
+          continue;
+        }
         checks.push((layerId, record) => {
           const rawGot = readRecordField(record, field, layerId);
           const groupTags =
@@ -2605,6 +2653,7 @@ export function buildSpotlightPredicate(spec = {}) {
       );
     } else {
       const needle = stripped || lowerQuery;
+      const needles = [needle];
       const knownType = classifyAircraft({ typeCode: needle }) !== 'unknown';
       checks.push((layerId, record) => {
         if (knownType && isAircraftLayer(layerId))
@@ -2613,7 +2662,7 @@ export function buildSpotlightPredicate(spec = {}) {
         if (includesIgnoreCase(record.name, needle)) return true;
         if (includesIgnoreCase(readRecordField(record, 'operator'), needle))
           return true;
-        if (includesIgnoreCase(record.shipType, needle)) return true;
+        if (matchesShipType(record.shipType, 'contains', needles)) return true;
         if (includesIgnoreCase(record.destination, needle)) return true;
         if (includesIgnoreCase(record.typeCode, needle)) return true;
         if (
@@ -2628,11 +2677,11 @@ export function buildSpotlightPredicate(spec = {}) {
 
   if (checks.length === 0) return null;
 
-  const predicate = (layerId, record) => {
+  const predicate = (layerId, record, entityId) => {
     if (!record || typeof record !== 'object') return false;
     if (allowedLayers && layerId && !allowedLayers.has(layerId)) return false;
     for (let i = 0; i < checks.length; i += 1) {
-      if (!checks[i](layerId, record)) return false;
+      if (!checks[i](layerId, record, entityId)) return false;
     }
     return true;
   };
@@ -3076,7 +3125,7 @@ export function hasLayerSpotlight(layerId) {
 function matchesRawSpotlight(layerId, entityId, record) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
   if (_predicate && record) {
-    return Boolean(_predicate(layerId, record));
+    return Boolean(_predicate(layerId, record, entityId));
   }
   if (entityId !== null && entityId !== undefined) {
     const key = typeof entityId === 'string' ? entityId : String(entityId);
@@ -3141,24 +3190,29 @@ export function isSpotlightHidden(layerId, entityId, record) {
   return _mode === 'isolate' ? !matched : matched;
 }
 
-function matchesReconciledOrLive(layerId, entityId, record) {
+/**
+ * A layer's committed match for an entity, or null where its record must be
+ * tested: a contact not visited yet, or a satellite in an area spotlight.
+ */
+function committedMatch(layerId, entityId) {
   if (_targetLayerSet !== null && !_targetLayerSet.has(layerId)) return false;
-  if (entityId !== null && entityId !== undefined) {
-    const canonical = canonicalCountLayerId(layerId);
-    // Satellites reconcile catalog records without propagated lat/lon while
-    // detection receives live propagated coordinates, so spatial satellite
-    // spotlights must stay live-evaluated rather than trusting catalog misses.
-    if (!(canonical === 'satellites' && _spec?.region)) {
-      const slot = _reconcileStateByLayer.get(canonical);
-      if (slot && slot.committedRevision === _revision) {
-        const key = typeof entityId === 'string' ? entityId : String(entityId);
-        if (slot.committedVisited.has(key)) {
-          return slot.committedMatched.has(key);
-        }
-      }
-    }
-  }
-  return matchesRawSpotlight(layerId, entityId, record);
+  if (entityId === null || entityId === undefined) return null;
+  const canonical = canonicalCountLayerId(layerId);
+  // Satellites reconcile catalog records without propagated lat/lon while
+  // detection receives live propagated coordinates, so spatial satellite
+  // spotlights must stay live-evaluated rather than trusting catalog misses.
+  if (canonical === 'satellites' && _spec?.region) return null;
+  const slot = _reconcileStateByLayer.get(canonical);
+  if (!slot || slot.committedRevision !== _revision) return null;
+  const key = typeof entityId === 'string' ? entityId : String(entityId);
+  return slot.committedVisited.has(key) ? slot.committedMatched.has(key) : null;
+}
+
+function matchesReconciledOrLive(layerId, entityId, record) {
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, record)
+  );
 }
 
 /**
@@ -3219,6 +3273,57 @@ export function isSpotlightReconciledHidden(layerId, entityId, record) {
   if (!_active || _mode === 'spotlight') return false;
   if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
   const matched = matchesReconciledOrLive(layerId, entityId, record);
+  return _mode === 'isolate' ? !matched : matched;
+}
+
+/**
+ * `isSpotlightReconciledMatch` for a row whose record costs something to make:
+ * `read(source, slot)` makes it, called only when no committed result answers.
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledMatchAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'exclude') return false;
+  return (
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot))
+  );
+}
+
+/**
+ * `isSpotlightReconciledHidden`, reading the row's record only when needed
+ * (`isSpotlightReconciledMatchAt`).
+ * @template S
+ * @param {string} layerId
+ * @param {string|number|null|undefined} entityId
+ * @param {(source: S, slot: number) => object|null} read
+ * @param {S} source
+ * @param {number} slot
+ * @returns {boolean}
+ */
+export function isSpotlightReconciledHiddenAt(
+  layerId,
+  entityId,
+  read,
+  source,
+  slot,
+) {
+  if (!_active || _mode === 'spotlight') return false;
+  if (_targetLayerSet === null || !_targetLayerSet.has(layerId)) return false;
+  const matched =
+    committedMatch(layerId, entityId) ??
+    matchesRawSpotlight(layerId, entityId, read(source, slot));
   return _mode === 'isolate' ? !matched : matched;
 }
 

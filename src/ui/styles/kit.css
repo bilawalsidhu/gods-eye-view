@@ -116,7 +116,7 @@ html[dir='rtl'] .ui-icon--directional {
   z-index: 1;
   padding: 4px 8px;
   border: 1px solid var(--glass-border);
-  border-radius: 6px;
+  border-radius: calc(6px * var(--corner-scale));
   background: var(--menu-bg);
   color: var(--dock-label-color);
   font: var(--dock-label-font-weight) var(--dock-label-font-size) / 1.4
@@ -224,10 +224,10 @@ html[dir='rtl'] .ui-icon--directional {
     opacity var(--transition-fast);
 }
 .ui-rail--expanded {
-  border-radius: 21px;
+  border-radius: calc(21px * var(--corner-scale));
 }
 .ui-rail--expanded .ui-rail__item {
-  border-radius: 16px;
+  border-radius: calc(16px * var(--corner-scale));
 }
 .ui-rail--expanded .ui-rail__label {
   max-width: 220px;
@@ -240,7 +240,7 @@ html[dir='rtl'] .ui-icon--directional {
   inset-inline-end: 1px;
   min-width: 14px;
   padding: 0 3px;
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   background: var(--accent);
   color: var(--bg-dark);
   font: 600 9px/14px var(--font-mono);

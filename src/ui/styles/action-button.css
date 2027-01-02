@@ -10,7 +10,7 @@
   background: rgb(var(--color-white-rgb) / 0.05);
   border: 1px solid
     var(--gev-action-border-color, rgb(var(--color-white-rgb) / 0.14));
-  border-radius: 7px;
+  border-radius: calc(7px * var(--corner-scale));
   color: var(--text-secondary);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -117,7 +117,7 @@
 /* Shared by Context cards, Camera tools, Pinned tabs and the Radio mini
  * player. Brighter idle text keeps small capitals readable on dark panels. */
 :root {
-  --gev-tool-radius: 8px;
+  --gev-tool-radius: calc(8px * var(--corner-scale));
   --gev-tool-border: rgb(var(--color-white-rgb) / 0.16);
   --gev-tool-fill: rgb(var(--color-white-rgb) / 0.04);
   --gev-tool-text: rgb(var(--color-text-primary-rgb) / 0.74);
@@ -197,6 +197,6 @@
 }
 
 .gev-tool-toggle:has(:is(.ui-toggle, .ui-switch):disabled)
-  > :not(.ui-toggle, .ui-switch) {
+  > :is(.gev-tool-toggle__name, .gev-tool-toggle__state) {
   opacity: 0.45;
 }

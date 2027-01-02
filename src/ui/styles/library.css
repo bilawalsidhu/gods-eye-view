@@ -70,7 +70,7 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
+  border-radius: calc(8px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.38);
 }
 
@@ -168,7 +168,7 @@
   row-gap: 4px;
   padding: 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
+  border-radius: calc(10px * var(--corner-scale));
   background: rgb(var(--color-background-rgb) / 0.38);
 }
 

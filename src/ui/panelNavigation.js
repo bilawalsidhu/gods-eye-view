@@ -1,5 +1,6 @@
 import PanelRailView from './PanelRailView.vue';
 import { PANEL_RAIL_HOST_CLASS } from './panelRailCatalog.js';
+import { startPanelsCovered } from './coveredStartPanels.js';
 import { usePanelStore } from './stores/panels.js';
 
 /**
@@ -95,9 +96,14 @@ export class PanelNavigation {
     // microtask later, after a same-task setPanelCollapsed.
     const panel = document.getElementById(panelId);
     if (!panel) return;
-    this._setPanelCollapsed(panelId, !panel.classList.contains('collapsed'), {
-      explicit: true,
-    });
+    // An open panel under chat is asked for, not closed.
+    const covered =
+      startPanelsCovered.value && this._stacks.left?.contains(panel);
+    this._setPanelCollapsed(
+      panelId,
+      !covered && !panel.classList.contains('collapsed'),
+      { explicit: true },
+    );
   }
 
   _isPanelRecord(record) {

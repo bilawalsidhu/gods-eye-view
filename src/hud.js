@@ -55,6 +55,7 @@ import {
   formatHudSlewLine,
   formatHudWhereLine,
   formatViewportScale,
+  HUD_WHERE_CLOSE_ALT_M,
   HUD_WHERE_MAX_CITY_KM,
   HUD_WHERE_ORBITAL_ALT_M,
 } from './hudTelemetry.js';
@@ -709,7 +710,10 @@ export class IntelHUD {
       return formatHudWhereLine({ lat, lon, altitudeM: altM });
     }
 
-    const cellKey = `${Math.round(lat / HUD_WHERE_CELL_DEG)}:${Math.round(lon / HUD_WHERE_CELL_DEG)}`;
+    // Down close the nearest city, a bigger one only where the view is in it.
+    const nearKm =
+      Number.isFinite(altM) && altM < HUD_WHERE_CLOSE_ALT_M ? 3 : 25;
+    const cellKey = `${Math.round(lat / HUD_WHERE_CELL_DEG)}:${Math.round(lon / HUD_WHERE_CELL_DEG)}:${nearKm}`;
     if (cellKey !== this._whereCellKey) {
       if (
         this._whereCity &&
@@ -725,7 +729,7 @@ export class IntelHUD {
           .then(() =>
             this._cityLookup(lat, lon, {
               radiusKm: HUD_WHERE_MAX_CITY_KM,
-              nearKm: 25,
+              nearKm,
             }),
           )
           .then((city) => {

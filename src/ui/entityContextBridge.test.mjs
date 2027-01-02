@@ -39,6 +39,8 @@ import {
 } from './streetLevelEvents.js';
 import { fakeInput } from '../input/testDoubles.mjs';
 import { drawMarkAt } from '../annotations/drawMarks.js';
+import { poseAt } from '../testSupport/cameraPoses.mjs';
+import { viewFrameOf } from '../geo/viewFrame.js';
 import { fakeCameraPort } from '../testSupport/fakeCameraPort.mjs';
 import { bindRenderer, findCamera } from '../render/rendererOf.js';
 import { bindFakeDraw } from '../testSupport/fakeDrawPort.mjs';
@@ -2656,6 +2658,17 @@ for (const layerId of ['transit', 'rail', 'local-adsb']) {
   });
 }
 
+/**
+ * Add `listener` to a fake camera port's `event`: `events.get(event)()` then
+ * calls every listener the event has. Returns its off.
+ */
+function addListener(events, event, listener) {
+  const listeners = [...(events.get(event)?.listeners ?? []), listener];
+  const fire = () => listeners.forEach((cb) => cb());
+  events.set(event, Object.assign(fire, { listeners }));
+  return () => events.delete(event);
+}
+
 test('a quiet spell between thresholded changes keeps an active camera move unsettled', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
@@ -2665,10 +2678,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
     camera: {
       pose: () => ({ lat: 47, lon: -122, height: 40_000 }),
       viewRectangle: () => null,
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2703,6 +2713,7 @@ test('a quiet spell between thresholded changes keeps an active camera move unse
   events.get('moveEnd')();
   assert.equal(settled.at(-1), true);
 
+  settled.length = 0;
   events.get('changed')();
   t.mock.timers.tick(1300);
   assert.equal(
@@ -2721,10 +2732,7 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
     camera: {
       pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
       viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -2769,14 +2777,19 @@ test('the view snapshot carries the screen corners when all four land', (t) => {
 // Inspect's centre and corners can come from the GPU a frame or two after
 // they are asked for: nothing waits for them, they are published when they
 // arrive, and the view is the one the same hits picked synchronously give.
-function asyncViewFixture(t) {
+function asyncViewFixture(
+  t,
+  pose,
+  { renderer, groundFloors, drawnAt = () => 0 } = {},
+) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort({
+  const { port, emit, setPose, stepChanged } = fakeCameraPort({
+    pose,
     viewRectangle: { west: -1, east: 1, south: -1, north: 1 },
   });
-  const unbind = bindRenderer(viewer, { camera: port });
+  const unbind = bindRenderer(viewer, { camera: port, ...renderer });
   const pinia = createPinia();
   const store = useEntityCardStore(pinia);
   const chrome = usePanelChromeStore(pinia);
@@ -2784,12 +2797,15 @@ function asyncViewFixture(t) {
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   let skyUntil = 0.25;
   const ground = (_, x, y) =>
-    x === 1 && y < skyUntil ? null : { lat: 1 - 2 * y, lon: 2 * x - 1 };
+    x === 1 && y < skyUntil
+      ? null
+      : { lat: 1 - 2 * y, lon: 2 * x - 1, height: drawnAt(x, y) };
   const syncPicks = [];
   const reads = [];
   const disconnect = installEntityContext({
     viewer,
     pinia,
+    groundFloors,
     getDataManager: () => null,
     pickWorld: (...args) => {
       syncPicks.push(args.slice(1));
@@ -2811,7 +2827,7 @@ function asyncViewFixture(t) {
   const published = [];
   const setView = store.setView;
   store.setView = (view, options) => {
-    published.push(options.settled);
+    published.push(options?.settled ?? true);
     setView(view, options);
   };
   t.after(() => {
@@ -2822,13 +2838,171 @@ function asyncViewFixture(t) {
   });
   return {
     store,
+    port,
     emit,
+    setPose,
+    stepChanged,
     reads,
     syncPicks,
     published,
     setSky: (y) => (skyUntil = y),
   };
 }
+
+test('following keeps the world-space camera frame', async (t) => {
+  const pose = { ...poseAt(45, 10, 11000, 90, 0), frameIsIdentity: false };
+  const { store, reads } = asyncViewFixture(t, pose);
+  t.mock.timers.tick(0);
+  reads[0].answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(pose));
+});
+
+test('following a cruising aircraft reads the view about once a second', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (second) => poseAt(45 + (second * 221) / 111_200, 10, 16_400);
+  const { store, port, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  port.followed = { key: 'flights:abc123' };
+  t.mock.timers.tick(0);
+  emit('moveStart');
+  stepChanged();
+  for (let second = 1; second <= 10; second++) {
+    now += 1000;
+    setPose(at(second));
+    stepChanged();
+    t.mock.timers.tick(1000);
+    reads.at(-1).answer();
+    await setImmediate();
+    assert.deepEqual(store.view.frustum, viewFrameOf(at(second)));
+  }
+  assert.ok(reads.length <= 12, 'no more than once a second');
+});
+
+test('a drag reads the view when it starts, every five seconds, after a large change and when it ends', async (t) => {
+  let now = 10_000;
+  t.mock.method(performance, 'now', () => now);
+  const at = (step) => poseAt(45 + (step * 221) / 111_200, 10, 16_400);
+  const { store, setPose, stepChanged, emit, reads } = asyncViewFixture(
+    t,
+    at(0),
+  );
+  t.mock.timers.tick(0);
+  const before = reads.length;
+  emit('moveStart');
+  stepChanged();
+  const started = reads.length;
+  assert.equal(started, before + 1, 'the start is read');
+  const move = (step) => {
+    now += 1000;
+    setPose(at(step));
+    stepChanged();
+    t.mock.timers.tick(1000);
+  };
+  for (let second = 1; second <= 4; second++) move(second);
+  assert.equal(reads.length, started, 'no read for each small step');
+  for (let second = 5; second <= 9; second++) move(second);
+  assert.equal(reads.length, started + 1, 'a long move is read again');
+  // Past half the camera's height.
+  move(60);
+  assert.equal(reads.length, started + 2, 'a large change is read');
+  move(61);
+  emit('moveEnd');
+  assert.equal(reads.length, started + 3, 'the end is read');
+  reads.at(-1).answer();
+  await setImmediate();
+  assert.deepEqual(store.view.frustum, viewFrameOf(at(61)));
+});
+
+// Google 3D over Denver, seen at a slant: the middle of the screen is on a
+// followed aircraft, and ground floor cells land when a test lets them.
+function coldFloorView(t) {
+  const loaded = new Set();
+  const cell = (lat, lon) => `${lat.toFixed(3)},${lon.toFixed(3)}`;
+  const asked = [];
+  const warmed = [];
+  const sceneSamples = [];
+  const fixture = asyncViewFixture(t, poseAt(39.74, -104.99, 2600, 0, -45), {
+    drawnAt: (x, y) => (y === 0.5 ? 2500 : x ? 1650 : 1620),
+    renderer: {
+      globe: { isGlobeVisible: () => false },
+      capabilities: new Set(['sampleHeight']),
+      query: {
+        sampleHeightNow: (at, { against } = {}) => {
+          if (against !== 'terrain') sceneSamples.push(at);
+          return null;
+        },
+      },
+    },
+    groundFloors: {
+      cachedGroundFloor: (lat, lon) =>
+        loaded.has(cell(lat, lon)) ? 1600 : null,
+      warmGroundFloor: (points) => warmed.push(...points),
+      resolveGroundFloorCells(points) {
+        const { promise, resolve } = Promise.withResolvers();
+        asked.push({
+          land() {
+            for (const { lat, lon } of points) loaded.add(cell(lat, lon));
+            resolve();
+          },
+          fail: resolve,
+        });
+        return promise;
+      },
+    },
+  });
+  t.mock.timers.tick(0);
+  return { ...fixture, asked, warmed, sceneSamples };
+}
+
+test('a still view over Google 3D takes its ground floor when the cells land, without a scene sample', async (t) => {
+  const { store, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  assert.equal(store.view.frustum.groundM, 1620, 'the lowest drawn point');
+  const { center, corners } = store.view;
+  // The ground of the first cells can move the centre into one more.
+  for (let i = 0; i < asked.length; i++) {
+    asked[i].land();
+    await setImmediate();
+  }
+  assert.equal(store.view.frustum.groundM, 1600);
+  assert.deepEqual([store.view.center, store.view.corners], [center, corners]);
+  assert.ok(asked.length <= 3);
+  assert.equal(reads.length, 1, 'the camera is not read again');
+  assert.ok(!published.includes(false));
+  assert.deepEqual([warmed, sceneSamples], [[], []]);
+});
+
+test('a ground floor cell that fails is not asked for again, and one that lands under a moving camera waits for its next read', async (t) => {
+  const { store, emit, reads, published, asked, warmed, sceneSamples } =
+    coldFloorView(t);
+  reads[0].answer();
+  await setImmediate();
+  asked[0].fail();
+  await setImmediate();
+  assert.equal(asked.length, 1);
+  assert.deepEqual(published, [true]);
+  emit('moveEnd');
+  reads[1].answer();
+  await setImmediate();
+  assert.equal(asked.length, 2);
+  emit('moveStart');
+  asked[1].land();
+  await setImmediate();
+  assert.deepEqual(published, [true, true]);
+  assert.equal(store.view.frustum.groundM, 1620);
+  reads[2].answer();
+  await setImmediate();
+  assert.deepEqual(published, [true, true, false]);
+  assert.equal(asked.length, 2, 'a moving read only warms');
+  assert.ok(warmed.length <= 1);
+  assert.deepEqual(sceneSamples, []);
+});
 
 test("Inspect's view read without waiting on the GPU is published when it arrives, as a synchronous read gives it", async (t) => {
   const { store, reads, syncPicks, published, emit, setSky } =
@@ -2990,10 +3164,7 @@ test('no view reads while the opening plays; one when it ends', (t) => {
     camera: {
       pose: () => ({ lat: 0, lon: 0, height: 40_000 }),
       viewRectangle: () => ({ west: -1, east: 1, south: -1, north: 1 }),
-      on(event, listener) {
-        events.set(event, listener);
-        return () => events.delete(event);
-      },
+      on: (event, listener) => addListener(events, event, listener),
     },
   });
   const pinia = createPinia();
@@ -3112,7 +3283,7 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   chrome.publish(owner, 'global-context-panel', { collapsed: false });
   const viewer = { scene: {} };
   const input = fakeInput(viewer);
-  const { port, emit } = fakeCameraPort();
+  const { port, emit } = fakeCameraPort({ pose: poseAt(0, 0, 1000) });
   let lon = 0;
   const picks = [];
   const sampleHeightNow = t.mock.fn(() => 250);
@@ -3148,6 +3319,8 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
   t.mock.timers.tick(0);
   assert.equal(picks.length, 5);
   assert.equal(store.view.groundM, 250);
+  assert.equal(store.view.frustum.groundM, 250);
+  const inspectReads = sampleHeightNow.mock.callCount();
   picks.length = 0;
   for (const tab of ['lists', 'pinned']) {
     tabs.setInspectorTab(tab);
@@ -3157,12 +3330,13 @@ test('Lists and Pinned leave footprint and terrain reads to Inspect, while Omnib
     progress({ terrainPending: 1 });
     progress({ terrainPending: 0 });
     assert.deepEqual(picks, []);
-    assert.equal(sampleHeightNow.mock.callCount(), 1);
+    assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   }
   search.focus();
   assert.deepEqual(picks, [[0.5, 0.5]]);
   assert.equal(store.view.center.lon, 2);
-  assert.equal(sampleHeightNow.mock.callCount(), 1);
+  assert.equal(store.view.frustum, null);
+  assert.equal(sampleHeightNow.mock.callCount(), inspectReads);
   search.blur();
   picks.length = 0;
   lon++;
@@ -3239,6 +3413,58 @@ test('a stationary Inspector resamples loaded terrain and distinguishes sea leve
   disconnect();
   assert.equal(progress, null, 'disconnect releases the globe listener');
 });
+
+for (const [view, pitch, hit] of [
+  ['the ground', -90, { lat: 46, lon: 8, height: 0 }],
+  ['only sky', 20, null],
+]) {
+  test(`terrain that loads under a still camera corrects the frame of a view of ${view}`, async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const viewer = { scene: {} };
+    const input = fakeInput(viewer);
+    const pinia = createPinia();
+    const chrome = usePanelChromeStore(pinia);
+    const owner = chrome.connect({});
+    chrome.publish(owner, 'global-context-panel', { collapsed: false });
+    const store = useEntityCardStore(pinia);
+    const pose = poseAt(46, 8, 5000, 0, pitch);
+    let terrain = null;
+    let progress;
+    const unbind = bindRenderer(viewer, {
+      camera: fakeCameraPort({ pose }).port,
+      query: { sampleHeightNow: () => terrain },
+      globe: {
+        isGlobeVisible: () => true,
+        on(_, listener) {
+          progress = listener;
+          return () => {};
+        },
+      },
+    });
+    const disconnect = installEntityContext({
+      viewer,
+      pinia,
+      getDataManager: () => null,
+      pickWorld: () => hit,
+    });
+    t.after(() => {
+      disconnect();
+      chrome.detach(owner);
+      input.destroy();
+      unbind();
+    });
+    t.mock.timers.tick(0);
+    assert.equal(store.view.frustum.groundM, 0);
+    progress({ terrainPending: 2 });
+    terrain = 4000;
+    progress({ terrainPending: 0 });
+    assert.deepEqual(
+      store.view.frustum,
+      viewFrameOf(pose, () => 4000),
+    );
+    assert.equal(store.view.groundM, hit && 4000);
+  });
+}
 
 test('on a tilted globe view, what is in view is bounded by the camera, not the middle of the screen', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -3494,10 +3720,7 @@ function inspectorFixture(
     camera: {
       pose: () => pose,
       viewRectangle: () => null,
-      on(event, listener) {
-        cameraEvents.set(event, listener);
-        return () => cameraEvents.delete(event);
-      },
+      on: (event, listener) => addListener(cameraEvents, event, listener),
     },
   });
   const weatherRequests = [];
@@ -3844,6 +4067,28 @@ test('Radio and the Missions roster still get the worldwide counts; a pulse find
     1,
     'an unchanged eligible pulse does not ask again',
   );
+});
+
+test('a moving globe crossing waits for settlement to resample counts and start weather', async (t) => {
+  const f = inspectorFixture(t);
+  f.pose.height = 23_000_000;
+  await f.openAndRead();
+  const samples = f.samples;
+  const updates = f.countUpdates.length;
+  f.pose.height = 20_000;
+  f.cameraEvents.get('moveStart')();
+  await f.advance(400);
+  assert.equal(f.store.scopeTier.globe, false);
+  assert.equal(f.samples, samples);
+  assert.equal(f.countUpdates.length, updates);
+  assert.equal(f.weatherRequests.length, 0);
+
+  f.cameraEvents.get('moveEnd')();
+  await nextTick();
+  await f.advance(400);
+  assert.equal(f.samples, samples + 1);
+  assert.equal(f.countUpdates.length, updates + 1);
+  assert.equal(f.weatherRequests.length, 1);
 });
 
 test('a same-center globe crossing refreshes metadata and pauses weather and admits the globe count', async (t) => {

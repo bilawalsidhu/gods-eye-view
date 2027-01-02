@@ -3,7 +3,8 @@
  *
  * TOOLS ▸ Draw turns the globe into a whiteboard you draw on by hand: pick a
  * shape (area, line or pin) and a colour, click the vertices on the real world,
- * double-click or press Enter to finish (a rectangle or a freehand outline is
+ * double-click or press Enter to finish, or click an area's first point again to
+ * close it (a rectangle or a freehand outline is
  * dragged instead, and finishes when the button is let go, the camera held
  * still only while the drag lasts), then name, recolour, hide, fly to or
  * remove the shape from its row (drawMarks.js). Each finished shape goes through the
@@ -43,6 +44,7 @@ import { inputFor } from '../input/dispatcher.js';
 import {
   DRAW_SHAPES,
   MAX_VERTICES,
+  MIN_VERTICES,
   addVertex,
   createDrawSession,
   drawHint,
@@ -71,6 +73,7 @@ import {
   canvasOf as sceneCanvasOf,
   drawOf,
   findFrame,
+  findQuery,
 } from '../render/rendererOf.js';
 import { hypot2 } from '../geo/vector.js';
 /** The longest note a row action leaves under its row, in characters. */
@@ -84,6 +87,11 @@ function noteText(text) {
   const space = cut.lastIndexOf(' ');
   return `${(space > NOTE_MAX / 2 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
+
+/** A click this near an area's first point, in pixels, closes the area. */
+const CLOSE_PX = 12;
+/** How long after such a click a second one is still its double-click. */
+const DOUBLE_CLICK_MS = 500;
 
 /** The id this tool claims the pointer under. */
 const DRAW_POINTER_OWNER = 'draw';
@@ -145,6 +153,9 @@ export function initDrawTool({
   // freehand sample was taken. The camera is held still only while it lasts.
   let drag = null;
   let releaseCamera = null;
+  // The empty session after an area was closed by a click on its first point:
+  // the rest of a double-click there is no point of it.
+  let closing = null;
   // Bumped by anything that supersedes an in-flight finish: cancelling, clearing
   // the board, leaving draw mode, teardown. An `annotate()` that resolves after
   // one of those must not write its outcome over the newer state.
@@ -314,8 +325,30 @@ export function initDrawTool({
     const h = canvas.clientHeight || canvas.height || 1;
     return pickWorldFromScreen(viewer, position.x / w, position.y / h);
   };
+  /** Whether `position` is on the first point of an area that can be closed. */
+  const onFirstVertex = (position) => {
+    if (session?.shape !== 'area') return false;
+    if (session.vertices.length < MIN_VERTICES.area) return false;
+    const [first] = session.vertices;
+    const at = findQuery(viewer)?.project(
+      fromDegrees(first.lon, first.lat, first.height || 0),
+    );
+    return (
+      Boolean(at) && hypot2(at.x - position.x, at.y - position.y) <= CLOSE_PX
+    );
+  };
   const onClick = (event) => {
     if (!session || destroyed || isDragShape(session.shape)) return;
+    if (session === closing) return;
+    if (onFirstVertex(event.position)) {
+      const finished = finish({ closed: true });
+      const after = session;
+      closing = after;
+      void finished.finally(() => {
+        if (closing === after) closing = null;
+      });
+      return;
+    }
     const p = worldAt(event.position);
     if (!p) return;
     const { added, reason } = addVertex(session, p);
@@ -340,7 +373,11 @@ export function initDrawTool({
     // The click's own position is sensor-corrected; the rubber band must
     // follow the same point the click would place.
     const p = worldAt(event.pickPosition ?? event.endPosition);
-    cursor = p ? fromDegrees(p.lon, p.lat, p.height || 0) : null;
+    // Over the first point the band shows the area closed, as a click makes it.
+    cursor =
+      p && !onFirstVertex(event.pickPosition ?? event.endPosition)
+        ? fromDegrees(p.lon, p.lat, p.height || 0)
+        : null;
     cursorPoint = p;
     if (session.shape === 'free') {
       // A sample every few pixels while the button is down.
@@ -415,7 +452,7 @@ export function initDrawTool({
   };
 
   // ---- finish / cancel -------------------------------------------------
-  const finish = async () => {
+  const finish = async ({ closed = false } = {}) => {
     if (destroyed || !session) return null;
     const reason = finishReason(session);
     if (reason !== 'ok') {
@@ -456,6 +493,13 @@ export function initDrawTool({
         openCard: once ? once.openCard : true,
       };
       settleOnce(id);
+      if (closed && closing === session) {
+        // The second half of a double-click there is still the drawing's, not
+        // a pick of whatever lies under it.
+        present();
+        await new Promise((resolve) => setTimeout(resolve, DOUBLE_CLICK_MS));
+        if (destroyed || attempt !== generation) return result;
+      }
       // One shape per press of Draw.
       setActive(false);
       return result;

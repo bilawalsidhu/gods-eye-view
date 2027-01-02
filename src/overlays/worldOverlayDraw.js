@@ -1822,7 +1822,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1 / paintScale;
     ctx.stroke();
-    ctx.fillStyle = '#06130b';
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
     ctx.font = WORLD_OVERLAY_STYLE.fontTrack;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'alphabetic';
@@ -1839,7 +1839,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
   ctx.fill();
   if (glassWeight > 0.04) {
     ctx.globalAlpha = alpha * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
     ctx.globalAlpha = alpha * 0.24 * glassWeight;
     ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
@@ -1900,7 +1900,7 @@ export function paintGlassLabel(ctx, entry, placement, alpha = 1) {
   if (typeof ctx.strokeText === 'function') {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2 / paintScale;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
     ctx.globalAlpha = alpha * 0.78;
     ctx.strokeText(text, textX, baseline);
   }
@@ -1952,7 +1952,7 @@ export function paintGlassCard(ctx, entry, placement, alpha = 1) {
   ctx.fill();
   if (glassWeight > 0.04) {
     ctx.globalAlpha = alpha * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
   }
   ctx.globalAlpha = alpha * (0.14 + 0.2 * glassWeight);
@@ -1992,7 +1992,7 @@ export function paintGlassCard(ctx, entry, placement, alpha = 1) {
   if (canStroke) {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.0 / paintScale;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
   }
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
@@ -2040,7 +2040,7 @@ export function paintLabel(ctx, entry, placement, alpha = 1) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
     ctx.lineWidth = 1;
     ctx.stroke();
-    ctx.fillStyle = '#06130b';
+    ctx.fillStyle = NATIVE_CARD_STYLE.filledInk;
   } else {
     drawCardChrome(ctx, entry, placement, false);
     ctx.fillStyle = WORLD_OVERLAY_STYLE.title;
@@ -2375,7 +2375,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     ctx.moveTo(leadFromX, leadFromY);
     ctx.lineTo(tickEndX, tickEndY);
     ctx.globalAlpha = alpha * 0.28;
-    ctx.strokeStyle = '#05080C';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.shelfCasingColor;
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
@@ -2386,14 +2386,14 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
 
     ctx.globalAlpha = alpha;
     ctx.beginPath();
-    roundedRectPath(ctx, x, y, w, h, 2);
+    roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
     ctx.fillStyle = callout.accent;
     ctx.fill();
-    ctx.strokeStyle = 'rgba(3, 8, 12, 0.55)';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.emphasisStroke;
     ctx.lineWidth = 1.25;
     ctx.stroke();
 
-    ctx.fillStyle = '#05080C';
+    ctx.fillStyle = NATIVE_CARD_STYLE.emphasisInk;
     ctx.font = callout.font;
     if (callout.primary)
       ctx.fillText(callout.primary, callout.primaryX, callout.baseline);
@@ -2413,7 +2413,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   const plateScale = callout.plateScale ?? 1;
   ctx.globalAlpha = alpha * plateScale;
   ctx.beginPath();
-  roundedRectPath(ctx, x, y, w, h, 2);
+  roundedRectPath(ctx, x, y, w, h, NATIVE_CARD_STYLE.radius);
   ctx.fillStyle = callout.plate;
   ctx.fill();
 
@@ -2421,11 +2421,11 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
     // Deepen smoked-glass density close-in (scales cleanly with plateScale so
     // sky-backdrop labels keep their airy feather).
     ctx.globalAlpha = alpha * plateScale * 0.68 * glassWeight;
-    ctx.fillStyle = '#050a12';
+    ctx.fillStyle = NATIVE_CARD_STYLE.smokeColor;
     ctx.fill();
 
     ctx.globalAlpha = alpha * 0.34 * glassWeight;
-    ctx.strokeStyle = '#e8f4ff';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.borderColor;
     ctx.lineWidth = 1;
     ctx.stroke();
   }
@@ -2461,7 +2461,7 @@ export function paintDetectionCallout(ctx, callout, alpha = 1) {
   if (canStrokeText) {
     ctx.lineJoin = 'round';
     ctx.lineWidth = 2.2;
-    ctx.strokeStyle = '#04080e';
+    ctx.strokeStyle = NATIVE_CARD_STYLE.haloColor;
   }
   ctx.font = callout.font;
   if (callout.primary) {
