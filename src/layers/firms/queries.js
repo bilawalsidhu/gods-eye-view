@@ -1413,8 +1413,10 @@ export function createQueries({
       detect.bySlot[src.slotOf(key)] = undefined;
       src.release(key);
     }
+    // Reuse the old map, but don't keep departed fires until another walk.
     detect.next = detect.listed;
     detect.listed = next;
+    detect.next.clear();
   }
 
   /** Make the walk's source again: `getDetectableObjects`'s FRP walk. */

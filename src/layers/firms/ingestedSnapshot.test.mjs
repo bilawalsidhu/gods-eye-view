@@ -847,3 +847,148 @@ test('shown lists are read-only and unchanged filter results are silent', async 
   assert.ok(Object.isFrozen(layer.getShownFires()));
   assert.equal(layer.getShownFires(), layer.getShownFires());
 });
+
+// Paired detections have the same time, position and satellite. Only the
+// provider distinguishes their keys. The GOES records have no reported FRP.
+function mixedPairs() {
+  return Array.from({ length: 3750 }, (_, i) => {
+    const nasa = { ...fire(-27 + i / 1000, 75), satellite: 'GOES-19' };
+    return [
+      nasa,
+      {
+        ...nasa,
+        provider: 'conae-goes',
+        instrument: 'GOES',
+        acqMs: Date.UTC(2026, 10, 4, 12),
+        frp: null,
+        confidence: null,
+      },
+    ];
+  }).flat();
+}
+
+test('mixed walk keeps a selected GOES slot through queued reads and switches providers immediately', async (t) => {
+  const records = mixedPairs();
+  let reads = 0;
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => {
+      reads++;
+      return snapshot([...records]);
+    },
+  });
+  viewer.camera = { positionCartographic: { height: 1_500_000 } };
+  await layer.enable(viewer);
+  const nasa = fireDetectionKey(layer.getShownFires()[0]);
+  const goes = click(1);
+  assert.equal(goes.replace('conae-goes:', 'firms:'), nasa);
+  const query = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(query);
+  const slot = source.order[0];
+  assert.equal(source.ids[slot], goes);
+  assert.notEqual(source.slotOf(nasa), slot);
+  const before = source.describe(slot);
+  await Promise.all([layer.update(), layer.update(), layer.update()]);
+  assert.equal(reads, 3);
+  assert.equal(layer.getDetectionSource(query).listing, true);
+  assert.equal(source.order[0], slot);
+  assert.notEqual(source.describe(slot), before);
+  assert.equal(source.describe(slot), layer.getShownFires()[1]);
+  assert.equal(layer.getSelectedInfo().frp, null);
+  layer.getDetectionSource(null);
+  assert.equal(click(0), nasa);
+  assert.equal(layer.getDetectionSource(query).listing, false);
+  assert.equal(source.ids[source.order[0]], nasa);
+  assert.equal(source.count, 7500);
+  assert.equal(click(1), goes);
+  layer.setParams({ confidence: 'high' });
+  assert.equal(layer.getDetectionSource(query).count, 3751);
+  assert.equal(source.ids[source.order[0]], goes);
+  layer.clearSelection(goes);
+  assert.equal(layer.getDetectionSource(query).count, 3750);
+  assert.equal(source.slots.has(goes), false);
+  assert.ok(source.slots.has(nasa));
+});
+
+test('mixed walk releases both providers after a completed refresh and during zoom', async (t) => {
+  let records = mixedPairs();
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => snapshot([...records]),
+  });
+  viewer.camera = { positionCartographic: { height: 1_500_000 } };
+  await layer.enable(viewer);
+  const goes = click(1);
+  const all = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(all);
+  const gone = layer
+    .getShownFires()
+    .slice(-2)
+    .map((f) => new WeakRef(f));
+  records = records.slice(0, -2);
+  await layer.update();
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  layer.getDetectionSource(null);
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  assert.equal(source.count, 7498);
+  assert.equal(source.slots.size, 7498);
+  assert.equal(source.ids[source.order[0]], goes);
+  await collect();
+  assert.deepEqual(
+    gone.map((ref) => ref.deref()?.provider),
+    [undefined, undefined],
+  );
+
+  const few = { ...all, maxCount: 300 };
+  layer.getDetectionSource(few);
+  const current = layer
+    .getShownFires()
+    .slice(0, 2)
+    .map((f) => new WeakRef(f));
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  assert.equal(source.count, 300);
+  assert.equal(source.slots.size, 3300);
+  layer.disable();
+  assert.equal(layer.releaseMemory(), true);
+  assert.equal(source.listing, false);
+  assert.equal(source.slots.size, 0);
+  await collect();
+  assert.deepEqual(
+    current.map((ref) => ref.deref()?.provider),
+    [undefined, undefined],
+  );
+});
+
+test('mixed walk prelists zoom in batches without exposing the tail or losing a held GOES fire', async (t) => {
+  const { layer, viewer, click } = layerWithStandIn(t, {
+    getSnapshot: async () => snapshot(mixedPairs()),
+  });
+  viewer.camera = { positionCartographic: { height: 3_000_000 } };
+  await layer.enable(viewer);
+  const goes = click(7499);
+  const ahead = { mode: 'DENSE', maxCount: 300, ahead: 7500 };
+  const all = { mode: 'DENSE', maxCount: 7500 };
+  const source = layer.getDetectionSource(ahead);
+  const keys = () =>
+    Array.from(source.order.slice(0, source.count), (s) => source.ids[s]);
+  const first = keys();
+  assert.equal(first.length, 300);
+  assert.equal(first[0], goes);
+  for (const size of [3300, 6300, 7500]) {
+    layer.getDetectionSource(ahead);
+    assert.equal(source.slots.size, size);
+    assert.deepEqual(keys(), first);
+  }
+  viewer.camera.positionCartographic.height = 1_500_000;
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  const expected = [...layer.getShownFires()]
+    .sort((a, b) => b.frp - a.frp)
+    .map(fireDetectionKey);
+  assert.equal(expected.pop(), goes);
+  assert.deepEqual(keys(), [goes, ...expected]);
+
+  layer.getDetectionSource({ ...all, maxCount: 300 });
+  assert.equal(layer.getDetectionSource(all).listing, true);
+  layer.setParams({ minFrp: 20 });
+  assert.equal(layer.getDetectionSource(all).listing, false);
+  assert.equal(source.slots.size, 3751);
+  assert.deepEqual(keys(), [goes, ...expected.slice(0, 3750)]);
+});
