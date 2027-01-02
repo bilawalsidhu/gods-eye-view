@@ -334,7 +334,7 @@ test('the panel is Visual on the main page and in Cockpit, with one look picker'
   assert.match(template(cockpit), /<UiIcon :name="VISUAL\.icon"/);
   assert.match(
     read('src/ui/panelRailCatalog.js'),
-    /'pp-toggles': \{ icon: 'palette', label: msg\('VISUAL'\), context: 'panel' \}/,
+    /'pp-toggles': \{ icon: 'tune', label: msg\('VISUAL'\), context: 'panel' \}/,
   );
   assert.match(
     template(read('src/ui/views/panels/DisplayPanel.vue')),

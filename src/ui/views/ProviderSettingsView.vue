@@ -7,7 +7,9 @@ import { vFieldValue } from '../rail/fieldValue.js';
 import { vStatusText } from '../rail/statusText.js';
 import { useLocaleStore } from '../stores/locale.js';
 import { useProviderSettingsStore } from '../stores/providerSettings.js';
+import { useThemePickerStore } from '../stores/themePicker.js';
 import LocalePicker from './panels/LocalePicker.vue';
+import ThemePicker from './panels/ThemePicker.vue';
 import UiButton from '../kit/UiButton.vue';
 import UiChip from '../kit/UiChip.vue';
 import UiDialogHeader from '../kit/UiDialogHeader.vue';
@@ -15,7 +17,13 @@ import UiIcon from '../kit/UiIcon.vue';
 import UiKbd from '../kit/UiKbd.vue';
 
 const { picker } = storeToRefs(useLocaleStore());
-const pickerOpen = shallowRef(false);
+const { shown: themePickerShown } = storeToRefs(useThemePickerStore());
+// Which corner picker is open: one at a time, the other closing first.
+const openPicker = shallowRef(null);
+const pickerOpened = (name, open) => {
+  if (open) openPicker.value = name;
+  else if (openPicker.value === name) openPicker.value = null;
+};
 // The key setup owner (src/keySetup.js) presents the chip, the dialog and its
 // rows; until it does, the chip stays hidden and the dialog closed. When the
 // setup endpoint is not there, the owner reports it unavailable and both go.
@@ -44,14 +52,15 @@ const removeTitle = (title) =>
        /api/setup/status is not there to answer (prod builds, LAN visitors).
        Rows are rendered from that payload, so the key registry lives in
        src/keySetupCore.mjs alone. -->
-  <!-- Bottom-right HUD row: the POWER UP chip (while keys are missing) and
-       the language picker, once the shell publishes it. -->
-  <div id="corner-actions" :data-picker-open="pickerOpen || undefined">
+  <!-- Bottom-right HUD row: the POWER UP chip (while keys are missing), the
+       color theme picker and the language picker, once the shell shows them. -->
+  <div id="corner-actions" :data-picker-open="openPicker ?? undefined">
     <UiButton v-if="available" id="key-setup-chip" :hidden="!chip || chip.hidden" aria-haspopup="dialog" aria-controls="key-setup" :title="chip?.title" :aria-label="chip?.title" @click="controls?.open()">
       <UiIcon name="bolt" :size="null" />
       <span data-key-setup-chip-label>{{ chip ? chip.label : t('POWER UP') }}</span>
     </UiButton>
-    <LocalePicker v-if="picker" :key="picker.current" :current="picker.current" :on-select="picker.onSelect" :focus="picker.focus" @open-change="pickerOpen = $event" />
+    <ThemePicker v-if="themePickerShown" @open-change="pickerOpened('theme', $event)" />
+    <LocalePicker v-if="picker" :key="picker.current" :current="picker.current" :on-select="picker.onSelect" :focus="picker.focus" @open-change="pickerOpened('locale', $event)" />
   </div>
   <aside v-if="available" id="key-setup" class="ui-dialog-frame" role="dialog" aria-labelledby="key-setup-title" aria-describedby="key-setup-description" :hidden="dialog.hidden" v-class-toggle="{ visible: dialog.visible }" :data-ready="view?.ready ? 'true' : undefined" @transitionend="controls?.transitionEnd()">
     <div class="key-setup-scanline" aria-hidden="true"></div>

@@ -103,6 +103,23 @@ test('$0 local geography formats city+region, offshore, orbital, and enforces <=
     { primary: 'NORTH PACIFIC', secondary: 'OFF HONOLULU' },
   );
 
+  // Down close, a city 26 km off is near the view, not where it is.
+  const maasvlakte = {
+    city: 'The Hague',
+    countryCode: 'NL',
+    distanceKm: 26,
+    lat: 51.94,
+    lon: 4.004,
+  };
+  assert.deepEqual(formatHudWhereLine({ ...maasvlakte, altitudeM: 760 }), {
+    primary: 'NEAR THE HAGUE, NL',
+    secondary: 'EUROPE',
+  });
+  assert.equal(
+    formatHudWhereLine({ ...maasvlakte, altitudeM: 90_000 }).primary,
+    'THE HAGUE, NL',
+  );
+
   // Orbital altitude >= 2,500 km -> region only (no noisy small town).
   assert.deepEqual(
     formatHudWhereLine({

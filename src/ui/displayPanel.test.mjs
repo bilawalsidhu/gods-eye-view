@@ -7,7 +7,6 @@ import { createPinia } from 'pinia';
 import { createApp, h, nextTick } from 'vue';
 import { useCockpitStore } from './stores/cockpit.js';
 import { useDisplayStore } from './stores/display.js';
-import { useThemePickerStore } from './stores/themePicker.js';
 import DisplayPanel from './views/panels/DisplayPanel.vue';
 import DrawControls from './views/panels/DrawControls.vue';
 import GeoImport from './views/panels/GeoImport.vue';
@@ -441,22 +440,6 @@ test('scope opacity renders what VisualSettings shows and sets the mask', async 
   await nextTick();
   assert.equal($('scope-opacity-slider').disabled, true, 'off with the scope');
   assert.equal(store.view.scope.opacityPct, 70, 'kept while off');
-});
-
-test('Color theme follows Map source, only where the application offers it', async (t) => {
-  const { $, pinia } = fixture(t);
-  const headings = () =>
-    [...$('pp-toggles').querySelectorAll('.visual-presets__heading')].map(
-      (el) => el.textContent.trim(),
-    );
-  const resetTitle = () =>
-    document.querySelector('.pp-reset-btn').getAttribute('title');
-  assert.deepEqual(headings(), ['Look', 'MAP SOURCE 3D']);
-  assert.doesNotMatch(resetTitle(), /color theme/);
-  useThemePickerStore(pinia).shown = true;
-  await nextTick();
-  assert.deepEqual(headings(), ['Look', 'MAP SOURCE 3D', 'Color theme']);
-  assert.match(resetTitle(), /Classic color theme/);
 });
 
 test('the Visual panel groups its controls; every on/off is the kit toggle', (t) => {

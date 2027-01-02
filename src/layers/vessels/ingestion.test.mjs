@@ -8,12 +8,14 @@ function setup(source, readArea) {
   feed.sessionId = 1;
   const applied = [];
   const labels = [];
+  const redraws = [];
   let count = 0;
   const ingestion = createIngestion({
     feed,
     readSource: () => source,
     readArea,
     readViewer: () => ({}),
+    invalidatePanel: () => redraws.push(feed.transportStatus),
     getRowLimit: () => 500,
     readCount: () => count,
     now: () => 9999,
@@ -39,7 +41,7 @@ function setup(source, readArea) {
       feed.firstConnectPhase = phase;
     },
   });
-  return { feed, applied, labels, ...ingestion };
+  return { feed, applied, labels, redraws, ...ingestion };
 }
 
 test('an old vessel request cannot publish or clear the loading state of a newer enable session', async () => {
@@ -221,6 +223,28 @@ test('vessels are asked for by the area in view, and again only when the view mo
   area = null;
   await ingestion.refreshIfMoved();
   assert.deepEqual(asked.at(-1), { maxRows: 500 });
+});
+
+test('the layer row is drawn again when a closer view starts or stops being needed', async () => {
+  const answer = {
+    records: [{ id: '111', reference: '111', latitude: 51.9, longitude: 4 }],
+    source: 'Fixture',
+    freshness: 'current',
+  };
+  let transportStatus = 'zoom-in';
+  let area = null;
+  const probe = setup(
+    { getSnapshot: async () => ({ ...answer, transportStatus }) },
+    () => area,
+  );
+  await probe.methods.update();
+  assert.deepEqual(probe.redraws, ['zoom-in']);
+  transportStatus = 'live';
+  area = { lat: 51.9, lon: 4, radiusKm: 140 };
+  await probe.refreshIfMoved({});
+  assert.deepEqual(probe.redraws, ['zoom-in', 'live']);
+  await probe.methods.update();
+  assert.equal(probe.redraws.length, 2, 'nothing changed');
 });
 
 test('a source refusing for want of a key leaves the feed waiting for its key', async () => {

@@ -732,6 +732,7 @@
   "Add {name} to Data Layers": "Lägg till {name} i Datalager",
   "Add a Gemini API key in Provider Settings": "Lägg till en Gemini-API-nyckel i Leverantörsinställningar",
   "Add attachment": "Lägg till bilaga",
+  "Add provider keys with Power Up, or change the color theme or the language": "Lägg till leverantörsnycklar med ”Koppla på” eller ändra färgtema eller språk",
   "Add the current view, style and layers as the next shot": "Lägg till aktuell vy, stil och lager som nästa tagning",
   "Add the full Starlink broadband shell (thousands of extra points)": "Lägg till hela Starlinks bredbandsskal (tusentals extra punkter)",
   "Added": "Tillagda",
@@ -1174,6 +1175,8 @@
   "Classes may lag: SATCAT unavailable": "Klasserna kan släpa efter: SATCAT otillgänglig",
   "Classic": "Klassisk",
   "Color theme": "Färgtema",
+  "Color theme: {theme}": "Färgtema: {theme}",
+  "Change the color theme": "Byt färgtema",
   "Classical": "Klassiskt",
   "Classified": "Hemliga",
   "CLASSIFIED": "HEMLIGA",
@@ -5141,7 +5144,6 @@
   "{count} · last {when}": "{count} · senast {when}",
   "{count} · next {when}": "{count} · nästa {when}",
   "Back to the run": "Tillbaka till körningen",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Fartyg i realtid, över hela världen. AISStream tar inte emot nya nycklar och upphör den 31 dec 2026",
   "Imagery kind": "Bildtyp",
   "{name} day": "{name} · dag",
   "What am I seeing": "Vad ser jag",
@@ -5633,6 +5635,7 @@
   "Take me to Tokyo": "Ta mig till Tokyo",
   "Try “{example}”": "Prova ”{example}”",
   "No recent questions": "Inga senaste frågor",
-  "Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "Återställ Visuellt till standard: stilen ”Normal”, färgtemat ”Klassisk”, HUD, Sonar, kvalitet, bildfrekvens, himmel, Scope, etiketter och effekter",
-  "Add provider keys with Power Up, or change the language": "Lägg till leverantörsnycklar med ”Koppla på” eller ändra språk"
+  "Finland and the Baltic only": "Endast Finland och Östersjön",
+  "Zoom in to load ships": "Zooma in för att ladda fartyg",
+  "feed settings rejected — {detail}": "flödets inställningar avvisades – {detail}"
 }

@@ -816,6 +816,7 @@
   "Add {name} to Data Layers": "הוספת {name} לשכבות נתונים",
   "Add a Gemini API key in Provider Settings": "הוסף מפתח Gemini API בהגדרות הספקים",
   "Add attachment": "הוספת קובץ מצורף",
+  "Add provider keys with Power Up, or change the color theme or the language": "הוסף מפתחות של ספקים דרך \"שדרוג\", או שנה את ערכת הצבעים או את השפה",
   "Add the current view, style and layers as the next shot": "הוספת התצוגה, הסגנון והשכבות הנוכחיים כשוט הבא",
   "Add the full Starlink broadband shell (thousands of extra points)": "הוספת מעטפת הפס-הרחב המלאה של Starlink (אלפי נקודות נוספות)",
   "Added": "נוספו",
@@ -1260,6 +1261,8 @@
   "Classes may lag: SATCAT unavailable": "הסיווגים עשויים לפגר: SATCAT אינו זמין",
   "Classic": "קלאסי",
   "Color theme": "ערכת צבעים",
+  "Color theme: {theme}": "ערכת צבעים: {theme}",
+  "Change the color theme": "שינוי ערכת הצבעים",
   "Classical": "קלאסי",
   "Classified": "מסווגים",
   "CLASSIFIED": "מסווגים",
@@ -5269,7 +5272,6 @@
   "{count} · last {when}": "{count} · האחרון {when}",
   "{count} · next {when}": "{count} · מעבר {when}",
   "Back to the run": "חזרה להרצה",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "אוניות בזמן אמת, בכל העולם. AISStream סגורה למפתחות חדשים והשירות שלה מסתיים ב-31 בדצמבר 2026",
   "Imagery kind": "סוג הצילומים",
   "{name} day": "יום {name}",
   "What am I seeing": "מה אני רואה",
@@ -5821,6 +5823,7 @@
   "Take me to Tokyo": "קח אותי לטוקיו",
   "Try “{example}”": "נסה „{example}”",
   "No recent questions": "אין שאלות אחרונות",
-  "Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "איפוס הגדרות התצוגה לברירות המחדל: מראה רגיל, ערכת צבעים קלאסית, HUD, סונאר, איכות, קצב פריימים, שמיים, סקופ, תוויות ואפקטים",
-  "Add provider keys with Power Up, or change the language": "הוסף מפתחות של ספקים דרך \"שדרוג\", או שנה את השפה"
+  "Finland and the Baltic only": "פינלנד והים הבלטי בלבד",
+  "Zoom in to load ships": "התקרב כדי לטעון אוניות",
+  "feed settings rejected — {detail}": "הגדרות הפיד נדחו — {detail}"
 }

@@ -900,6 +900,7 @@
   "Add {name} to Data Layers": "Додати {name} до «Шарів даних»",
   "Add a Gemini API key in Provider Settings": "Додайте ключ API Gemini в «Налаштуваннях постачальників»",
   "Add attachment": "Додати вкладення",
+  "Add provider keys with Power Up, or change the color theme or the language": "Додайте ключі постачальників через «ЗАПУСК» або змініть колірну тему чи мову",
   "Add the current view, style and layers as the next shot": "Додати поточний вигляд, стиль і шари як наступний кадр",
   "Add the full Starlink broadband shell (thousands of extra points)": "Додати повну широкосмугову оболонку Starlink (тисячі додаткових точок)",
   "Added": "Додані",
@@ -1346,6 +1347,8 @@
   "Classes may lag: SATCAT unavailable": "Класи можуть відставати: SATCAT недоступний",
   "Classic": "Класичний",
   "Color theme": "Колірна тема",
+  "Color theme: {theme}": "Колірна тема: {theme}",
+  "Change the color theme": "Змінити колірну тему",
   "Classical": "Класика",
   "Classified": "Секретні",
   "CLASSIFIED": "СЕКРЕТНІ",
@@ -5397,7 +5400,6 @@
   "{count} · last {when}": "{count} · останній {when}",
   "{count} · next {when}": "{count} · проліт {when}",
   "Back to the run": "Назад до запуску",
-  "Live ships, worldwide. AISStream is closed to new keys and ends on 31 Dec 2026": "Судна в реальному часі по всьому світу. AISStream закритий для нових ключів і завершує роботу 31 грудня 2026",
   "Imagery kind": "Тип знімків",
   "{name} day": "{name}: день",
   "What am I seeing": "Що я бачу",
@@ -6009,6 +6011,7 @@
   "Take me to Tokyo": "Перенеси мене до Токіо",
   "Try “{example}”": "Спробуйте «{example}»",
   "No recent questions": "Немає нещодавніх запитань",
-  "Reset Visual to its defaults: Normal look, Classic color theme, HUD, Sonar, quality, frame rate, sky, scope, labels and effects": "Скинути «Візуал» до типових налаштувань: звичайний вигляд, колірна тема «Класичний», HUD, сонар, якість, частота кадрів, небо, приціл, підписи та ефекти",
-  "Add provider keys with Power Up, or change the language": "Додайте ключі постачальників через «ЗАПУСК» або змініть мову"
+  "Finland and the Baltic only": "Лише Фінляндія та Балтика",
+  "Zoom in to load ships": "Наблизьте карту, щоб завантажити судна",
+  "feed settings rejected — {detail}": "налаштування потоку відхилено — {detail}"
 }
