@@ -453,6 +453,28 @@ const outsideCoverage = [
 ];
 const coverageNote = outsideCoverage.map(({ note }) => note).join(' ');
 
+test('AREA_NOT_LOADED keeps the loaded circle when shedding optional fields', () => {
+  const result = {
+    ok: false,
+    action: 'analyst_query',
+    code: 'AREA_NOT_LOADED',
+    coverageStatus: 'partial',
+    complete: false,
+    count: null,
+    loadedArea: { lat: -27.3678, lon: -55.8964, km: 17 },
+    layersTurnedOn: ['ais-live-vessels', 'flights'],
+    error: 'Only the area around the view has loaded.',
+  };
+  // The circle is larger than the layer list. Either omission would fit.
+  const maxChars = JSON.stringify(result).length - 1;
+  const json = boundedResultJson(result, { maxChars });
+  assert.ok(json.length <= maxChars);
+  assert.deepEqual(JSON.parse(json), {
+    ...result,
+    layersTurnedOn: '[omitted 2 items]',
+  });
+});
+
 test('large partial analyst results retain temporal warnings and numbered referents', () => {
   const items = Array.from({ length: 5 }, (_, index) => ({
     layerKey: 'military',
@@ -462,6 +484,7 @@ test('large partial analyst results retain temporal warnings and numbered refere
     ok: true,
     action: 'analyst_query',
     partial: true,
+    complete: false,
     count: items.length,
     layersOutsideCoverage: outsideCoverage,
     coverageNote,
@@ -475,6 +498,7 @@ test('large partial analyst results retain temporal warnings and numbered refere
   const parsed = JSON.parse(wire.content);
   assert.equal(parsed.ok, true);
   assert.equal(parsed.partial, true);
+  assert.equal(parsed.complete, false);
   assert.equal(parsed.count, items.length);
   assert.equal(parsed.coverageNote, coverageNote);
   assert.deepEqual(parsed.layersOutsideCoverage, outsideCoverage);
@@ -491,6 +515,8 @@ test('outside-coverage failure retains its code and ranges in the emergency resu
     ok: false,
     code: 'OUTSIDE_COVERAGE',
     coverageStatus: 'outside_coverage',
+    complete: false,
+    count: null,
     coverageNote,
     layersOutsideCoverage: outsideCoverage,
     error: 'x'.repeat(MAX_TOOL_RESULT_CHARS * 2),
@@ -506,6 +532,9 @@ test('outside-coverage failure retains its code and ranges in the emergency resu
   assert.equal(parsed.ok, false);
   assert.equal(parsed.code, result.code);
   assert.equal(parsed.coverageStatus, result.coverageStatus);
+  assert.equal(parsed.complete, false);
+  assert.equal(parsed.count, null);
+  assert.equal(parsed.loadedArea, undefined);
   assert.equal(parsed.coverageNote, coverageNote);
   assert.deepEqual(parsed.layersOutsideCoverage, outsideCoverage);
   assert.equal(parsed.feedState, result.feedState);

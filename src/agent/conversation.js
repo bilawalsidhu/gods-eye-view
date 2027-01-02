@@ -35,6 +35,21 @@ const MAX_TOOL_RESULT_CHARS = 6000;
 /** Characters per token used for every rough budget readout here. */
 const CHARS_PER_TOKEN = 4;
 
+// Both compaction paths need the same coverage evidence. In the emergency
+// result, keep the status and retry circle ahead of potentially long notes.
+const COVERAGE_RESULT_KEYS = Object.freeze([
+  'code',
+  'coverageStatus',
+  'partial',
+  'complete',
+  'count',
+  'loadedArea',
+  'layersOutsideCoverage',
+  'coverageNote',
+  'layersUnavailable',
+  'layersStillLoading',
+]);
+
 /**
  * Result fields never shed when a tool result is too large.
  *
@@ -46,16 +61,9 @@ const ESSENTIAL_RESULT_KEYS = Object.freeze([
   'ok',
   'action',
   'error',
-  'code',
-  'coverageStatus',
-  'coverageNote',
-  'layersOutsideCoverage',
-  'layersUnavailable',
-  'layersStillLoading',
+  ...COVERAGE_RESULT_KEYS,
   'say',
-  'partial',
   'scopeLabel',
-  'count',
   'feedState',
   'feedProvenance',
 ]);
@@ -286,17 +294,8 @@ function boundedResultJson(
       };
   }
   const fallback = { ...essentials, error: 'Result too large to return' };
-  // Keep temporal status and ranges even when unrelated essentials overflow.
-  // Each value is kept whole only if it fits; never cut an ISO date or ID.
-  for (const key of [
-    'code',
-    'coverageStatus',
-    'partial',
-    'layersOutsideCoverage',
-    'coverageNote',
-    'layersUnavailable',
-    'layersStillLoading',
-  ]) {
+  // Keep values whole, including false and null. Never cut a circle or date.
+  for (const key of [...COVERAGE_RESULT_KEYS, 'action']) {
     if (!Object.hasOwn(bounded, key)) continue;
     if (JSON.stringify({ ...fallback, [key]: bounded[key] }).length <= maxChars)
       fallback[key] = bounded[key];

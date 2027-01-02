@@ -9,6 +9,7 @@ import {
   emptyUsage,
 } from './agentLoop.js';
 import { AGENT_REQUEST_MAX_BYTES } from '../../server/providers/agent/routes.js';
+import { MAX_TOOL_RESULT_CHARS } from './conversation.js';
 import { createReferentRegistry } from '../voice/referents.js';
 import { resolveDeicticArgs } from '../voice/deixis.js';
 
@@ -714,6 +715,55 @@ test('STOP at tool-start prevents dispatch and preserves complete tool results',
   assert.equal(reply.error, 'Command cancelled.');
   assert.deepEqual(ran, []);
   assert.equal(session.transcript.filter((m) => m.role === 'tool').length, 2);
+});
+
+test('typed analyst emergency results distinguish a loaded circle from a pending read', async () => {
+  const action = 'analyst_query';
+  const partial = {
+    code: 'AREA_NOT_LOADED',
+    coverageStatus: 'partial',
+    loadedArea: { lat: 51.95, lon: 4.05, km: 17 },
+    layersUnavailable: ['flights'],
+  };
+  const pending = {
+    code: 'NOT_READY',
+    coverageStatus: 'loading',
+    layersStillLoading: ['ais-live-vessels'],
+  };
+  for (const [provider, status] of [
+    ['chatgpt', partial],
+    ['ollama', pending],
+  ]) {
+    const relay = stubRelay([
+      toolTurn([{ id: 'ships', name: action }]),
+      answerTurn('No total for the requested area.'),
+    ]);
+    const evidence = {
+      ok: false,
+      action,
+      complete: false,
+      count: null,
+      ...status,
+    };
+    const session = createAgentSession({
+      runAction: async () => ({
+        ...evidence,
+        error: 'x'.repeat(MAX_TOOL_RESULT_CHARS),
+      }),
+      fetchImpl: relay,
+    });
+    await session.send('Count ships near Rotterdam', {
+      provider,
+      model: 'fixture',
+    });
+    assert.equal(relay.posts.length, 2);
+    const message = relay.posts[1].body.messages.at(-1);
+    assert.equal(message.tool_call_id, 'ships');
+    assert.ok(message.content.length <= MAX_TOOL_RESULT_CHARS);
+    const { error, ...posted } = JSON.parse(message.content);
+    assert.match(error, /too large/);
+    assert.deepEqual(posted, evidence);
+  }
 });
 
 test('typed analyst query registers raw referents and navigates the second result', async () => {
