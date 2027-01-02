@@ -24,7 +24,7 @@
       "sample": [-3.19, 51.47, -3.16, 51.49]
     },
     "cacheSeconds": 86400,
-    "maxBytes": 8388608,
+    "maxBytes": 33554432,
     "maxFeatures": 6000
   },
   "display": {

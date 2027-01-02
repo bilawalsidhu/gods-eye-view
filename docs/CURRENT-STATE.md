@@ -898,7 +898,7 @@ reuse terms are confirmed, as Ask holds them in hosted mode). FEMA/ORNL USA
 Structures (CC BY 4.0) is the first view-bounded entry; its service refuses a
 query page smaller than its own 2,000 records, so the probe asks for a full
 page. Addresscloud's EPC ratings for England and Wales (Source Cooperative,
-read from `s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop`, 344
+read from `s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop`, 321
 local-authority GeoParquet files, OGL v3.0) are the first partitioned
 GeoParquet entry, coloured by band A–G with the official EPC colours. From an
 open/freemium registry review (commercial sources excluded): GDACS disaster
