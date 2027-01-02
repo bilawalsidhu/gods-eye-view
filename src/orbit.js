@@ -8,7 +8,8 @@ import {
 
 /**
  * OrbitController — smooth orbit around a target point.
- * Uses the frame port's preRender for frame-rate-independent 60fps updates.
+ * Uses the frame port's preUpdate for frame-rate-independent 60fps updates
+ * before preRender label/overlay projection runs.
  * Toggle with O key; auto-stops on POI/city change.
  */
 export class OrbitController {
@@ -46,8 +47,9 @@ export class OrbitController {
     this.pitch = options.pitch || this.pitch;
     this.speed = toRadians(options.speed || 6);
     this.active = true;
-    // Orbit mutates the camera from preRender — without a hold the loop
-    // starves after its first idle frame. (perf wave 2)
+    // Orbit mutates the camera from preUpdate (before preRender label/overlay
+    // projection so labels stay locked to the current frame's pose) — without
+    // a hold the loop starves after its first idle frame. (perf wave 2)
     holdContinuousRender('camera-orbit');
 
     // A jump in progress supplies the starting heading when it lands.
@@ -55,7 +57,7 @@ export class OrbitController {
     if (!waiting) this.angle = pose.heading;
 
     let lastTime = Date.now();
-    this._removeListener = frameOf(this.viewer).on('preRender', () => {
+    this._removeListener = frameOf(this.viewer).on('preUpdate', () => {
       if (!this.active) return;
 
       const now = Date.now();

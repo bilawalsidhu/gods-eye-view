@@ -89,10 +89,23 @@ export const DATA_CREDITS = [
       "· each photo keeps its author's free licence, credited beside it",
   },
   {
-    key: 'aisstream',
+    key: 'digitraffic-ais',
+    html:
+      'Live vessels (Finland and the Baltic): source Fintraffic / ' +
+      '<a href="https://www.digitraffic.fi/en/marine-traffic/" target="_blank" rel="noopener">digitraffic.fi</a>, ' +
+      'license <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>',
+  },
+  {
+    key: 'openwaters-ais',
     html:
       'Live vessels (AIS): ' +
-      '<a href="https://aisstream.io" target="_blank" rel="noopener">AISStream.io</a>',
+      '<a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters AIS</a>. ' +
+      'Contains information from the Open Waters AIS volunteer database, available under the ' +
+      '<a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>; ' +
+      'data delivered by <a href="https://www.barentswatch.no/en/articles/api-terms-and-conditions/" target="_blank" rel="noopener">BarentsWatch</a>; ' +
+      'data under the <a href="https://data.norge.no/nlod/en/2.0" target="_blank" rel="noopener">Norwegian Licence for Open Government Data (NLOD) 2.0</a> ' +
+      'distributed by the <a href="https://www.kystverket.no/sjotransport-og-havn/ais/tilgang-pa-ais-data/" target="_blank" rel="noopener">Norwegian Coastal Administration</a>; ' +
+      'source Fintraffic / <a href="https://www.digitraffic.fi/en/marine-traffic/" target="_blank" rel="noopener">digitraffic.fi</a>, license CC BY 4.0',
   },
   {
     key: 'celestrak',
@@ -210,6 +223,13 @@ export const DATA_CREDITS = [
       ' (prohibited and restricted zones; informational only)',
   },
   {
+    key: 'faa-tfr',
+    html:
+      'Temporary flight restrictions (US): ' +
+      '<a href="https://tfr.faa.gov/" target="_blank" rel="noopener">FAA</a>' +
+      ' (may be incomplete; informational only)',
+  },
+  {
     key: 'inaturalist',
     html: 'Wildlife sightings: <a href="https://www.inaturalist.org" target="_blank" rel="noopener">iNaturalist</a> contributors (licences per record; photos credited on each card)',
   },
@@ -321,6 +341,13 @@ export const DATA_CREDITS = [
       '<a href="https://data.gov.tw/license" target="_blank" rel="noopener">Open Government Data License, Taiwan (Version 1.0)</a>',
   },
   {
+    key: 'spain-cctv',
+    html:
+      'Traffic camera stills (Spain): ' +
+      '<a href="https://www.dgt.es/" target="_blank" rel="noopener">Dirección General de Tráfico (DGT)</a>, ' +
+      'Creative Commons Attribution (CC BY)',
+  },
+  {
     key: 'ottawa-cctv',
     html:
       'Traffic cameras (Ottawa, with an access certificate): ' +
@@ -359,6 +386,18 @@ export const DATA_CREDITS = [
       '<a href="https://data.calgary.ca/stories/s/Open-Calgary-Terms-of-Use/u45n-7awa" target="_blank" rel="noopener">Open Government Licence – City of Calgary</a>',
   },
   {
+    key: 'singapore-cctv',
+    html:
+      // The Singapore Open Data Licence asks for a notice with the date of
+      // access and a link to the licence. Frames are read live, so the date
+      // is the day this app loaded.
+      'Traffic cameras (Singapore): Land Transport Authority. ' +
+      `Contains information from Traffic Images accessed on ${new Date().toISOString().slice(0, 10)} from ` +
+      '<a href="https://data.gov.sg/" target="_blank" rel="noopener">data.gov.sg</a> ' +
+      'which is made available under the terms of the ' +
+      '<a href="https://data.gov.sg/open-data-licence" target="_blank" rel="noopener">Singapore Open Data Licence version 1.0</a>',
+  },
+  {
     key: 'florida-cctv',
     html:
       'Traffic cameras (Florida): FL511, Florida Department of Transportation. ' +
@@ -382,6 +421,14 @@ export const DATA_CREDITS = [
       '<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a> ' +
       '(<a href="https://www.vegagerdin.is/vegagerdin/gagnasafn/vefthjonustur/terms-and-conditions" target="_blank" rel="noopener">terms</a>); ' +
       'no endorsement by IRCA is implied',
+  },
+  {
+    key: 'luxembourg-cctv',
+    html:
+      'CCTV cameras &amp; frames (Luxembourg): motorway camera images, fetched live, from ' +
+      '<a href="https://www.cita.lu/" target="_blank" rel="noopener">CITA, Administration des ponts et chaussées</a> — ' +
+      'open data on <a href="https://data.public.lu/en/datasets/cita-cameras-autoroute/" target="_blank" rel="noopener">data.public.lu</a> ' +
+      '(<a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0</a>)',
   },
   {
     key: 'kingcounty-cctv',
@@ -426,6 +473,13 @@ export const DATA_CREDITS = [
       'modified: heights over water set to 0 m and rounded to 0.1 m',
   },
   {
+    key: 'auckland-cctv',
+    html:
+      'CCTV cameras &amp; frames (Auckland, when enabled): ' +
+      '<a href="https://nzta.govt.nz/about-us/our-data-and-official-information/use-our-data/terms-of-use" target="_blank" rel="noopener">Waka Kotahi NZ Transport Agency — Traffic and Travel API</a>. ' +
+      'Projection requires operator permission; retain source rights notices.',
+  },
+  {
     key: 'nyc-cctv',
     html:
       'CCTV cameras &amp; frames (New York City, when enabled): ' +
@@ -460,6 +514,12 @@ export const DATA_CREDITS = [
       'Motorway webcams (A22 Brennero–Modena): images © ' +
       '<a href="https://www.autobrennero.it/" target="_blank" rel="noopener">Autostrada del Brennero S.p.A.</a>, ' +
       'camera list via the <a href="https://opendatahub.com/" target="_blank" rel="noopener">Open Data Hub</a> (NOI Techpark)',
+  },
+  {
+    key: 'usgs-hivis-cctv',
+    html:
+      'Stream and river cameras (United States): images, fetched live, from the ' +
+      '<a href="https://apps.usgs.gov/hivis/" target="_blank" rel="noopener">U.S. Geological Survey (HIVIS)</a>, public domain',
   },
   {
     key: 'gbfs',
@@ -630,6 +690,15 @@ export const DATA_CREDITS = [
       '(low-volume public feed; catalog cached, frames proxied on demand)',
   },
   {
+    key: 'illinois-cctv',
+    html:
+      'CCTV cameras &amp; frames (Illinois): camera images, fetched live, from the ' +
+      '<a href="https://idot.illinois.gov/" target="_blank" rel="noopener">Illinois Department of Transportation</a> ' +
+      '(<a href="https://www.travelmidwest.com/" target="_blank" rel="noopener">Gateway Traveler Information System</a>) — ' +
+      '<a href="https://creativecommons.org/licenses/by-sa/2.0/" target="_blank" rel="noopener">CC BY-SA 2.0</a> ' +
+      '(<a href="https://www.arcgis.com/home/item.html?id=8a885da23dfb46caaa1827ad920fb5b1" target="_blank" rel="noopener">dataset</a>)',
+  },
+  {
     key: 'tallinn-cctv',
     html:
       'CCTV cameras &amp; frames (Tallinn): City of Tallinn — ' +
@@ -692,6 +761,17 @@ export const NATURAL_EARTH_CREDIT = {
   html:
     'Country, state/province and physical region boundaries from ' +
     '<a href="https://www.naturalearthdata.com" target="_blank" rel="noopener">Natural Earth</a> (public domain)',
+};
+
+/** Registered when the outline of a small country or territory resolves
+ * (CC BY 4.0, and ODbL for those made from OpenStreetMap). */
+export const GEOBOUNDARIES_CREDIT = {
+  key: 'geoboundaries',
+  html:
+    'Small country boundaries from ' +
+    '<a href="https://www.geoboundaries.org" target="_blank" rel="noopener">geoBoundaries</a> (CC BY 4.0), ' +
+    '<a href="https://simplemaps.com" target="_blank" rel="noopener">Simple Maps</a> (CC BY 4.0) and ' +
+    '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>',
 };
 
 /** Registered when an airport from the bundled OurAirports pack is first

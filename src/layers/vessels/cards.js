@@ -4,7 +4,11 @@ import {
   displayVesselType,
   normalizeVesselType,
 } from '../../data/vesselLabels.js';
-import { nonVesselKind, typeTextFitsMark } from '../../data/vesselTypes.js';
+import {
+  isFixedMarkKind,
+  nonVesselKind,
+  typeTextFitsMark,
+} from '../../data/vesselTypes.js';
 import { formatNumber, t } from '../../i18n/index.js';
 import { roundHeadingDegrees } from '../../data/headingDegrees.js';
 import { markLabel, vesselFacts } from '../../data/vesselFacts.js';
@@ -81,7 +85,7 @@ export function createCards({ services, vesselState, parts: components }) {
     services.readouts?.presentSelectedVessel({
       text: [
         t('AIS: {name}', { name: trimHudValue(record.name, 32) }),
-        isFixed(mark)
+        isFixedMarkKind(mark)
           ? aidKind(kind, record)
           : t('{type}  SPD: {speed}  HDG: {heading}', {
               type: kind || trimHudValue(record.type || t('VESSEL'), 24),
@@ -117,7 +121,7 @@ export function createCards({ services, vesselState, parts: components }) {
   function buildVesselCard(record) {
     const parts = [];
     const mark = nonVesselKind(record);
-    const fixed = isFixed(mark);
+    const fixed = isFixedMarkKind(mark);
     // A station, platform, aircraft or beacon known only by its MMSI or
     // destination is named by its kind; an aid keeps a bare card, as a
     // harbour holds many.
@@ -157,7 +161,7 @@ export function createCards({ services, vesselState, parts: components }) {
     const facts = vesselFacts(record);
     const { mark } = facts;
     const details = [
-      isFixed(mark)
+      isFixedMarkKind(mark)
         ? aidKind(
             vesselTypeShort(record, mark) ||
               markLabel({ mark, mmsi: record.mmsi }, t),
@@ -195,12 +199,6 @@ export function createCards({ services, vesselState, parts: components }) {
 
   function aidKind(kind, record) {
     return record.virtual === true ? `${kind} · ${t('VIRTUAL')}` : kind;
-  }
-
-  /** Whether a non-vessel kind is a fixed mark: all but an aircraft. */
-
-  function isFixed(mark) {
-    return mark !== null && mark !== 'aircraft';
   }
 
   /** A non-vessel's own type text when it says what it is, else ''. */

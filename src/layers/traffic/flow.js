@@ -1,5 +1,5 @@
 import { roadIdentity } from './retention.js';
-import { fromDegrees, toCartographicRadians } from '../../geo/ellipsoid.js';
+import { fromDegreesInto, toCartographicRadians } from '../../geo/ellipsoid.js';
 import { copyInto, distance, distanceSquared } from '../../geo/vector.js';
 import {
   canvasOf,
@@ -22,6 +22,7 @@ import {
 } from './policy.js';
 import { msg } from '../../i18n/index.js';
 import { nextTask } from '../../sources/vectorTiles.js';
+import { createSlices, passSliceMs } from './slices.js';
 
 export function createFlow({ state: layerState, services, parts, source }) {
   const { registerDynamicCredit, TOMTOM_CREDIT } = services.credits;
@@ -323,8 +324,16 @@ export function createFlow({ state: layerState, services, parts, source }) {
       }
     }
     if (depthHeight !== undefined) layerState._viewHeightEstimate = depthHeight;
-    const floorAt = floorReaderOf(services.ground);
+    let floorAt = floorReaderOf(services.ground);
+    // Thousands of roads: the pass gives the page its turn between slices,
+    // and ends there once a newer pass or view has replaced it.
+    const placing = createSlices(passSliceMs(layerState));
     for (const road of roads) {
+      if (placing.spent()) {
+        await placing.turn();
+        if (!current()) return false;
+        floorAt = floorReaderOf(services.ground);
+      }
       road.key ||= roadIdentity(road);
       const prepared = !refining && preparedRoads.get(road.key);
       if (prepared) {
@@ -342,15 +351,18 @@ export function createFlow({ state: layerState, services, parts, source }) {
         // Opposite source directions may share waypoint arrays. Provisional
         // selection must not overwrite an already measured sibling.
         road.waypoints = road.waypoints.map(({ x, y, z }) => ({ x, y, z }));
+        const estimate = layerState._viewHeightEstimate;
         for (let i = 0; i < road.coords.length; i++) {
           const [lon, lat] = road.coords[i];
           const floor = floorAt(lat, lon);
           const height =
             Number.isFinite(floor) && Math.abs(floor) <= 9000
-              ? Math.max(floor, layerState._viewHeightEstimate)
-              : layerState._viewHeightEstimate;
-          copyInto(
-            fromDegrees(lon, lat, height + DOT_HEIGHT_OFFSET),
+              ? Math.max(floor, estimate)
+              : estimate;
+          fromDegreesInto(
+            lon,
+            lat,
+            height + DOT_HEIGHT_OFFSET,
             road.waypoints[i],
           );
         }
@@ -363,77 +375,87 @@ export function createFlow({ state: layerState, services, parts, source }) {
     );
     let projSrc = null;
     let projOut = null;
-    const selected = parts.rendering
-      .visibleRoadsForAltitude(roads, altitude)
-      .filter((road) => {
-        const localHeight = Math.max(
-          0,
-          altitude - (layerState._viewHeightEstimate || 0),
-        );
-        const radius = clamped.coverage
-          ? clamped.coverage.rangeKm * 1000 + 1500
-          : Math.max(1200, localHeight * 2);
-        if (
-          camera &&
-          road.waypoints.every(
-            (point) => distanceSquared(camera, point) > radius * radius,
-          )
+    const inView = (road) => {
+      const localHeight = Math.max(
+        0,
+        altitude - (layerState._viewHeightEstimate || 0),
+      );
+      const radius = clamped.coverage
+        ? clamped.coverage.rangeKm * 1000 + 1500
+        : Math.max(1200, localHeight * 2);
+      if (
+        camera &&
+        road.waypoints.every(
+          (point) => distanceSquared(camera, point) > radius * radius,
         )
-          return false;
-        // Spend surface work on roads crossing the canvas, with a small pan margin.
-        if (!canvas?.clientWidth) return true;
-        let minX = Infinity,
-          minY = Infinity,
-          maxX = -Infinity,
-          maxY = -Infinity;
-        if (useProjectMany) {
-          const n = road.waypoints.length;
-          if (!projSrc || projSrc.length < n * 3) {
-            projSrc = new Float64Array(Math.max(n * 3, 256 * 3));
-            projOut = new Float64Array(Math.max(n * 2, 256 * 2));
-          }
-          for (let i = 0; i < n; i++) {
-            const p = road.waypoints[i];
-            projSrc[i * 3] = p.x;
-            projSrc[i * 3 + 1] = p.y;
-            projSrc[i * 3 + 2] = p.z;
-          }
-          query.projectMany(projSrc.subarray(0, n * 3), projOut);
-          for (let i = 0; i < n; i++) {
-            const sx = projOut[i * 2];
-            const sy = projOut[i * 2 + 1];
-            if (!(sx === sx) || !(sy === sy)) continue;
-            if (sx < minX) minX = sx;
-            if (sx > maxX) maxX = sx;
-            if (sy < minY) minY = sy;
-            if (sy > maxY) maxY = sy;
-          }
-        } else {
-          for (const point of query ? road.waypoints : []) {
-            const screen = query.project(point);
-            if (!screen) continue;
-            minX = Math.min(minX, screen.x);
-            maxX = Math.max(maxX, screen.x);
-            minY = Math.min(minY, screen.y);
-            maxY = Math.max(maxY, screen.y);
-          }
+      )
+        return false;
+      // Spend surface work on roads crossing the canvas, with a small pan margin.
+      if (!canvas?.clientWidth) return true;
+      let minX = Infinity,
+        minY = Infinity,
+        maxX = -Infinity,
+        maxY = -Infinity;
+      if (useProjectMany) {
+        const n = road.waypoints.length;
+        if (!projSrc || projSrc.length < n * 3) {
+          projSrc = new Float64Array(Math.max(n * 3, 256 * 3));
+          projOut = new Float64Array(Math.max(n * 2, 256 * 2));
         }
-        road.coverageBand = maxY < canvas.clientHeight / 2 ? 1 : 0;
-        if (clamped.coverage && camera) {
-          road.baseDensityWeight ??= road.densityWeight || 1;
-          road.densityWeight =
-            road.baseDensityWeight /
-            Math.max(1, distance(camera, road.waypoints[0]) / 1500);
+        for (let i = 0; i < n; i++) {
+          const p = road.waypoints[i];
+          projSrc[i * 3] = p.x;
+          projSrc[i * 3 + 1] = p.y;
+          projSrc[i * 3 + 2] = p.z;
         }
-        // Without a query port nothing is projected: every road is kept.
-        if (!query) return true;
-        return (
-          maxX >= -100 &&
-          minX <= canvas.clientWidth + 100 &&
-          maxY >= -100 &&
-          minY <= canvas.clientHeight + 100
-        );
-      });
+        query.projectMany(projSrc.subarray(0, n * 3), projOut);
+        for (let i = 0; i < n; i++) {
+          const sx = projOut[i * 2];
+          const sy = projOut[i * 2 + 1];
+          if (!(sx === sx) || !(sy === sy)) continue;
+          if (sx < minX) minX = sx;
+          if (sx > maxX) maxX = sx;
+          if (sy < minY) minY = sy;
+          if (sy > maxY) maxY = sy;
+        }
+      } else {
+        for (const point of query ? road.waypoints : []) {
+          const screen = query.project(point);
+          if (!screen) continue;
+          minX = Math.min(minX, screen.x);
+          maxX = Math.max(maxX, screen.x);
+          minY = Math.min(minY, screen.y);
+          maxY = Math.max(maxY, screen.y);
+        }
+      }
+      road.coverageBand = maxY < canvas.clientHeight / 2 ? 1 : 0;
+      if (clamped.coverage && camera) {
+        road.baseDensityWeight ??= road.densityWeight || 1;
+        road.densityWeight =
+          road.baseDensityWeight /
+          Math.max(1, distance(camera, road.waypoints[0]) / 1500);
+      }
+      // Without a query port nothing is projected: every road is kept.
+      if (!query) return true;
+      return (
+        maxX >= -100 &&
+        minX <= canvas.clientWidth + 100 &&
+        maxY >= -100 &&
+        minY <= canvas.clientHeight + 100
+      );
+    };
+    const selected = [];
+    const choosing = createSlices(passSliceMs(layerState));
+    for (const road of parts.rendering.visibleRoadsForAltitude(
+      roads,
+      altitude,
+    )) {
+      if (choosing.spent()) {
+        await choosing.turn();
+        if (!current()) return false;
+      }
+      if (inView(road)) selected.push(road);
+    }
     const dotCap = effectiveTrafficDotCap(
       layerState._qualityTier,
       layerState._volumeCap,

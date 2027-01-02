@@ -578,3 +578,106 @@ test('a frame sends each changed dot once, in the order last changed, and none r
     unbind();
   }
 });
+
+test('the dots are sent on update frames only, while the map draws every frame', () => {
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const frame = { update: false };
+    const rendering = createRendering({
+      state,
+      services: {
+        render: { isUpdateFrame: () => frame.update },
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, POINT_STYLES.iss);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [], 'not an update frame: nothing sent');
+    frame.update = true;
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['1']]);
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});
+
+test('a seek moves the dots at once, between their update frames too', async (t) => {
+  const { worldClock } = await import('../../time/worldClock.js');
+  t.after(() => worldClock.goLive());
+  const viewer = {};
+  const { unbind } = bindFakeDraw(viewer);
+  try {
+    const state = {
+      now: Date.now,
+      _points: new Map(),
+      _orbitPaths: new Map(),
+      _catalog: new Map(),
+      _viewer: viewer,
+      _trackedNorad: null,
+      _enabled: false,
+    };
+    const rendering = createRendering({
+      state,
+      services: {
+        render: { isUpdateFrame: () => false },
+        focus: {
+          focusNowMs: (ms) => ms,
+          getFocusTarget: () => null,
+          focusPassIsNeeded: () => false,
+        },
+      },
+      parts: {
+        tracking: { _getTrackedFramePosition: () => null },
+        cockpit: { _syncCockpitSubjectVisuals() {} },
+        stationPanel: { _syncStationPanel() {} },
+      },
+    });
+    rendering._attach(viewer);
+    const sent = [];
+    const points = state._sets.points;
+    const upsert = points.upsert.bind(points);
+    points.upsert = (items, options) => {
+      sent.push(items.map((item) => item.id));
+      return upsert(items, options);
+    };
+    rendering._addPoint(1, { x: 1, y: 0, z: 0 }, POINT_STYLES.iss);
+    rendering._preRenderTick({ frame: 1 });
+    assert.deepEqual(sent, [], 'not an update frame: nothing sent');
+    worldClock.seek(Date.now() - 3_600_000);
+    rendering._preRenderTick({ frame: 2 });
+    assert.deepEqual(sent, [['1']], 'the seek: at once');
+    rendering._preRenderTick({ frame: 3 });
+    assert.equal(sent.length, 1, 'and then on update frames again');
+    rendering._detach(viewer);
+  } finally {
+    unbind();
+  }
+});

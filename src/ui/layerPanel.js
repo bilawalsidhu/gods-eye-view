@@ -5,9 +5,15 @@ import {
   layerFinderFor,
 } from './layerFinderFilter.js';
 import LayerRows from './layerPanel/LayerRows.vue';
+import { saysWord } from './layerRowText.js';
 import { layerFeedState } from '../data/feedState.js';
-import { FEED_STATE_LABEL_KEYS, staleAgeMs } from './layerRowState.js';
-import { ageChipText, updatedAgoText } from './dataAge.js';
+import {
+  FEED_STATE_LABEL_KEYS,
+  cappedShown,
+  formatCappedCounts,
+  staleAgeMs,
+} from './layerRowState.js';
+import { updatedAgoText } from './dataAge.js';
 import { collectShownAges, onAgeTick, scheduleAgeTick } from './ageTick.js';
 import { createWorldAgeWatch } from './worldAgeWatch.js';
 import { worldClock as pageWorldClock } from '../time/worldClock.js';
@@ -35,6 +41,7 @@ import {
   msg,
   onLocaleChange,
   t,
+  tn,
 } from '../i18n/index.js';
 
 function weatherProductControls(controls) {
@@ -149,6 +156,7 @@ const PANEL_GROUPS = [
       'alpr-cameras',
       'military-installations',
       'drone-airspace',
+      'us-tfr',
       'local-datacenters',
       'telegeography-submarine-cables',
       'local-dams',
@@ -178,7 +186,7 @@ const PANEL_GROUPS = [
     ids: WEATHER_PANEL_LAYER_IDS,
   },
   // Recent Imagery and Directions render in the TOOLS panel, under its
-  // Imagery and Vectors headings; without those lists (a host's own panels)
+  // Satellites & imagery and Map tools headings; without those lists (a host's own panels)
   // they stay in Data Layers under these headings.
   {
     label: msg('Imagery'),
@@ -310,37 +318,52 @@ export function controlsKeyColors(controls) {
   );
 }
 
-/** Qualify a loaded count when it does not mean items currently on screen. */
-function layerCountText(stats) {
-  if (typeof stats.countLabel === 'string' && stats.countLabel.trim())
-    return stats.countLabel;
-  return stats.count ? formatCount(stats.count) : '—';
+function cappedCountText(stats) {
+  // The old rows stay on screen while live and replay hand over.
+  if (Number.isFinite(stats.atMs) !== Number.isFinite(stats.appliedAtMs))
+    return '';
+  // Only the snapshot's own total describes the same poll as its rows.
+  const total = stats.totalCount;
+  const shown = cappedShown(stats, total);
+  if (shown === null) return '';
+  return t('{shown} of {total}', formatCappedCounts(shown, total));
 }
 
 /**
  * A row's count. Outside English a count phrase ("24 nearby · 2 on screen")
- * gets its own line (`countLine`), or it squeezes a longer translated name to
- * a word per line. "—" is marked `empty` so a wide status chip can replace it
- * (radio.css).
+ * gets its own line (`countLine`), or it squeezes a longer translated name to a
+ * word per line. "—" is marked `empty` so a wide status chip can replace it
+ * (radio.css). An enabled capped layer (`stats.capped`) counts what it shows of
+ * its own `totalCount` (`cap`), and its hint takes its own line in every
+ * locale; a status chip never hides that hint, which keeps its last value
+ * through a refresh.
  * @param {object} stats Layer stats.
- * @returns {{text: string, empty: boolean, countLine: boolean}}
+ * @param {{enabled?: boolean}} [options]
+ * @returns {{text: string, empty: boolean, countLine: boolean, cap: boolean}}
  */
-export function presentLayerCount(stats = {}) {
-  const text = layerCountText(stats);
+export function presentLayerCount(stats = {}, { enabled = true } = {}) {
+  const label =
+    typeof stats.countLabel === 'string' && stats.countLabel.trim()
+      ? stats.countLabel
+      : '';
+  const hint = !label && enabled ? cappedCountText(stats) : '';
+  const text = label || hint || (stats.count ? formatCount(stats.count) : '—');
   return {
     text,
     empty: text === '—',
-    countLine:
-      getLocale() !== 'en' &&
-      typeof stats.countLabel === 'string' &&
-      /\d/.test(stats.countLabel),
+    countLine: getLocale() !== 'en' && (Boolean(hint) || /\d/.test(label)),
+    cap: Boolean(hint),
   };
 }
 
 /**
- * A row's lifecycle toggle: its classes, feed state, label and accessible
- * name. A busy or unavailable toggle is `ariaDisabled` and stays focusable;
- * native `disabled` would evict keyboard focus in Chromium.
+ * A row's lifecycle toggle: whether it is on, its state classes, feed state
+ * and accessible name, and the status under the name. The toggle itself only ever
+ * reads ON or OFF (UiToggle); what the layer is doing or how its feed fares
+ * (ENABLING, UNAVAILABLE) is `status`, a word in the line under the name, so a row
+ * that is on but unavailable shows both. A busy or unavailable toggle is
+ * `ariaDisabled` and stays focusable; native `disabled` would evict keyboard
+ * focus in Chromium.
  * @param {object} layer Row from the layer manager's getAll().
  */
 export function presentLayerToggle(layer, now = Date.now()) {
@@ -392,26 +415,36 @@ export function presentLayerToggle(layer, now = Date.now()) {
     name: panelLabel(layer),
     state: stateText,
   });
+  const presentedState = transitioning
+    ? layer.lifecycleState
+    : uncertain
+      ? 'uncertain'
+      : feedState;
   return {
+    pressed: Boolean(layer.enabled),
     classes,
-    feedState: transitioning
-      ? layer.lifecycleState
-      : uncertain
-        ? 'uncertain'
-        : feedState,
+    feedState: presentedState,
     ariaDisabled: transitioning || (unavailable && !layer.enabled),
     ariaBusy: transitioning,
-    // The chip may abbreviate where a language's word is wider than the
-    // status column; the meta line and the accessible name keep the full word.
-    text:
-      showsFeedState && feedState === 'unavailable'
-        ? t('UNAVAILABLE', { context: 'status chip' })
-        : age !== null
-          ? ageChipText(age)
-          : stateText,
+    // The word the meta line colours. Nothing while plainly on or off.
+    status:
+      presentedState === 'nominal' || presentedState === 'off'
+        ? null
+        : { state: presentedState, text: stateText },
     title: keyGuidance,
     ariaLabel: keyGuidance ? `${ariaLabel}. ${keyGuidance}` : ariaLabel,
   };
+}
+
+/**
+ * A row's meta line, which always says what its status is.
+ * @param {string} meta The line, its parts joined by " · ".
+ * @param {{text: string}|null} status presentLayerToggle's status.
+ */
+export function metaWithStatus(meta, status) {
+  if (!status || meta.split(' · ').some((part) => saysWord(part, status.text)))
+    return meta;
+  return meta ? `${status.text} · ${meta}` : status.text;
 }
 
 const RECENT_IMAGERY_ID = 'recent-imagery';
@@ -423,6 +456,7 @@ const RECENT_IMAGERY_ID = 'recent-imagery';
 export class LayerPanel {
   constructor({
     getLayers,
+    getLayer,
     isEnabled,
     setEnabled,
     setLayerParams,
@@ -438,6 +472,9 @@ export class LayerPanel {
     this.finder = this._ownFinder;
     this.weatherClock = weatherClock;
     this.getAll = getLayers;
+    // One layer's row (as `getLayers` gives it, null for none), when the
+    // owner can make one alone: a paint then makes only the rows it presents.
+    this._getLayer = typeof getLayer === 'function' ? getLayer : null;
     this.isEnabled = isEnabled;
     this.setEnabled = setEnabled;
     this.setLayerParams = setLayerParams;
@@ -813,7 +850,11 @@ export class LayerPanel {
       return;
     }
     this._stale = null;
-    const layers = new Map(this.getAll().map((layer) => [layer.id, layer]));
+    // The rows it presents, each made alone when the owner can; else all,
+    // made at once. A row not presented anew shows the view it has.
+    const layers = this._getLayer
+      ? null
+      : new Map(this.getAll().map((layer) => [layer.id, layer]));
     // Each list renders its own rows: Data Layers, and any group's own list.
     const lists = new Map([[null, []]]);
     for (const id of this._groupContainers.keys()) lists.set(id, []);
@@ -821,11 +862,14 @@ export class LayerPanel {
       let item;
       if (row.heading) item = { key: row.key, heading: t(row.heading) };
       else {
-        const layer = layers.get(row.id);
-        if (
-          layer &&
-          (!present || present.has(row.id) || !this._rowViews.has(row.id))
-        ) {
+        const fresh =
+          !present || present.has(row.id) || !this._rowViews.has(row.id);
+        const layer = !fresh
+          ? null
+          : layers
+            ? layers.get(row.id)
+            : this._getLayer(row.id);
+        if (layer) {
           const world = Number.isFinite(layer.stats?.atMs);
           const { result, showsAge, dueAt } = collectShownAges(
             () => this._presentRow(row, layer),
@@ -986,9 +1030,11 @@ export class LayerPanel {
         ? null
         : presentMapSwatch(layer.mapSwatch),
       auto,
-      count: row.count ? presentLayerCount(layer.stats) : null,
+      count: row.count
+        ? presentLayerCount(layer.stats, { enabled: Boolean(layer.enabled) })
+        : null,
       toggle,
-      meta: this._buildMetaText(layer),
+      meta: metaWithStatus(this._buildMetaText(layer), toggle.status),
       controls,
     };
   }
@@ -1219,6 +1265,8 @@ export class LayerPanel {
     ) {
       return `${source} · ${translateStatusMessage(stats.statusMessage.trim())}`;
     }
+    // A layer of map pictures has no update to give the age of.
+    if (stats.pictureOnly) return source;
     const ago = stats.lastUpdate
       ? this._timeAgo(stats.lastUpdate, stats.atMs)
       : t('never');
@@ -1247,10 +1295,12 @@ export class LayerPanel {
         Number.isInteger(rawRowCount) &&
         acceptedRowCount >= 0 &&
         rawRowCount > acceptedRowCount
-          ? t('{accepted} of {raw} records accepted', {
-              accepted: acceptedRowCount,
-              raw: rawRowCount,
-            })
+          ? tn(
+              acceptedRowCount,
+              '{accepted} of {raw} records accepted',
+              '{accepted} of {raw} records accepted',
+              { accepted: acceptedRowCount, raw: rawRowCount },
+            )
           : t('incomplete snapshot');
       return t('{state} · {source} · {detail} · {ago}', {
         state: stateLabel,

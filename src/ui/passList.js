@@ -1,12 +1,19 @@
 /**
- * A passes run laid out as a list (`layout: 'passList'`): Next pass of a
- * satellite, a row per pass, or Imaging passes, a row per satellite. Which pass
+ * A passes run laid out as a list (`layout: 'passList'`): Satellite overhead
+ * pass, a row per pass, or Imaging passes, a row per satellite. Which pass
  * its card shows and the facts it lists, in the page language. Each pass is
  * an evidence item with a `window` and a `pass` (coreWorkflows.js);
  * RunPassList.vue draws them.
  */
-import { formatDate, formatNumber, msg, t, tn } from '../i18n/index.js';
-import { formatRunTime } from '../workflows/runText.js';
+import {
+  formatDate,
+  formatNumber,
+  formatTimeZone,
+  msg,
+  t,
+  tn,
+} from '../i18n/index.js';
+import { formatRunTime, formatZonedRunTime } from '../workflows/runText.js';
 import { durationText } from './contextTime.js';
 
 /**
@@ -116,6 +123,10 @@ export function nowLabelLeft(pct, size, gap = 6) {
 /** The time a satellite's row shows, sorts and is grouped by. */
 export const satelliteTime = (item) => item.time ?? item.window.from;
 
+/** "3 passes", in the page language. */
+export const passCountText = (n) =>
+  tn(n, '{count} pass', '{count} passes', { count: formatNumber(n) });
+
 /**
  * A satellite's row under its name: when, how far (or how high) and, with
  * more than one, how many passes it has in the window.
@@ -123,12 +134,7 @@ export const satelliteTime = (item) => item.time ?? item.window.from;
 export function satelliteLine(item) {
   const parts = [passClock(satelliteTime(item)), passFigure(item)];
   const { passes } = item.pass;
-  if (passes > 1)
-    parts.push(
-      tn(passes, '{count} pass', '{count} passes', {
-        count: formatNumber(passes),
-      }),
-    );
+  if (passes > 1) parts.push(passCountText(passes));
   return parts.join(' · ');
 }
 
@@ -190,7 +196,8 @@ export function barTicks(entries, span) {
 
 /**
  * The passes by the day they rise on (or of the time `when` gives), in the
- * page's time zone (or `timeZone`), each day with its label ("Wed, Dec 9").
+ * page's time zone (or `timeZone`), each day with its label, which names that
+ * zone for the clock times under it ("Wed, Dec 9, UTC").
  * @returns {Array<{key: string, label: string, entries: Array<{item: object, index: number}>}>}
  */
 export function passDays(
@@ -215,6 +222,7 @@ export function passDays(
           month: 'short',
           day: 'numeric',
           timeZone,
+          timeZoneName: 'short',
         }),
         entries: [],
       };
@@ -309,7 +317,11 @@ function imagingFacts(item) {
       ? t('Imaged it')
       : t('Images it');
   return [
-    { key: 'images', label, value: formatRunTime(imaging.closest) },
+    {
+      key: 'images',
+      label,
+      value: formatZonedRunTime(imaging.closest),
+    },
     {
       key: 'track',
       label: t('Ground track'),
@@ -352,7 +364,8 @@ function imagingFacts(item) {
  * `{key, label, value}` (a pass judged by what it can image has its own). A
  * pass up since before the searched `window` (`{from, to}`, ISO) rises
  * "before" its start; one still up at its end sets "after" it, and lasts
- * "over" what the window holds.
+ * "over" what the window holds. Rises has the `zone` of them all, for its label:
+ * beside its time and direction it does not fit on a line.
  */
 export function passFacts(item, window) {
   if (item.pass.imaging) return imagingFacts(item);
@@ -362,6 +375,9 @@ export function passFacts(item, window) {
     {
       key: 'rises',
       label: t('Rises'),
+      zone: formatTimeZone(
+        Date.parse(pass.before ? window.from : item.window.from),
+      ),
       value: pass.before
         ? t('before {time}', { time: formatRunTime(window.from) })
         : t('{time} · {direction}', {

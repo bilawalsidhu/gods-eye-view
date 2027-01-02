@@ -7,6 +7,8 @@ import assert from 'node:assert/strict';
 import { bindRenderer } from '../render/rendererOf.js';
 import { fakeDrawPort } from '../testSupport/fakeDrawPort.mjs';
 import { createWorldAnnotationRenderer } from './worldAnnotationRenderer.js';
+import { updateFrameNow } from '../renderGovernor.js';
+import { reachPolygons } from '../data/reachArea.js';
 
 /**
  * A viewer with a fake draw port, frame and query bound; `emit()` runs the
@@ -125,6 +127,20 @@ test('each mark draws in sets of its own; a hidden one has them hidden on sync, 
     [...draw.sets.values()].filter((record) => !record.disposed).length,
     0,
   );
+});
+
+test("a route's dashes flow at the render governor's last update frame", (t) => {
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const [route] = marks();
+  renderer.add(route);
+  const lines = setsOf(draw, route).find((record) => record.kind === 'lines');
+  assert.equal(typeof lines.spec.flowClock, 'function');
+  assert.ok(
+    Number.isNaN(lines.spec.flowClock()),
+    "no governor: the renderer's own clock",
+  );
+  assert.ok(Number.isNaN(updateFrameNow('annotations')));
 });
 
 test('a fading or selected mark takes its new colours in place without pulsing', (t) => {
@@ -425,4 +441,38 @@ test('sync updates existing directional route flow speed when reduced-motion pre
   renderer.sync();
   assert.equal(speedOf(), 0.25, 'disabling reduced motion resumes flow');
   renderer.destroy();
+});
+
+test('a flight-time area over the date line is one dashed circle', (t) => {
+  const { v, draw } = viewer(t);
+  const renderer = createWorldAnnotationRenderer(v);
+  const reach = {
+    place: 'Nadi',
+    lat: -17.8,
+    lon: 177.4,
+    minutes: 60,
+    by: 'jetliner',
+  };
+  const polygons = reachPolygons(reach);
+  assert.equal(polygons.length, 2);
+  const anno = {
+    ...marks()[1],
+    synthesized: true,
+    reach,
+    ring: polygons[0][0],
+    polygons,
+  };
+  renderer.add(anno);
+  const items = (kind) =>
+    setsOf(draw, anno)
+      .filter((r) => r.kind === kind)
+      .flatMap((r) => [...r.items.values()]);
+  assert.equal(items('shapes').length, 1, 'one fill');
+  const lines = items('lines');
+  assert.equal(new Set(lines.map((l) => l.positions.length)).size, 1);
+  assert.ok(
+    lines.some((l) => l.style?.kind === 'dash'),
+    'dashed',
+  );
+  assert.ok(lines.length <= 2, 'one outline and its casing');
 });

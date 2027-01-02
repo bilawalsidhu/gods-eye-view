@@ -12,10 +12,11 @@ The sprites are rendered from the project's own procedural fleet models
 third-party artwork and are covered by the repository's
 [MIT license](../../LICENSE).
 
-| Path                          | What it holds                                                                                                                                      |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `aircraft-views.webp`         | 4096 × 3648 px, lossless WebP: 64 px cells, 64 a row, 57 rows. Grey: every pixel's red, green and blue are equal.                                  |
-| `src/data/aircraftViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, fleet model and bounding radius in metres. |
+| Path                          | What it holds                                                                                                                                                            |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `aircraft-views.webp`         | 4096 × 3968 px, lossless WebP: 64 px cells, 64 a row, 62 rows. Grey: every pixel's red, green and blue are equal.                                                        |
+| `aircraft-views-half.webp`    | Its half-size copy (see [Half-size copies](#half-size-copies)): 2048 × 1984 px, 32 px cells.                                                                             |
+| `src/data/aircraftViews.json` | The layout (`image`, `halfImage`, `cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, fleet model and bounding radius in metres. |
 
 ## Layout
 
@@ -47,6 +48,33 @@ glider, UAV, light aircraft and helicopter are thickened a little before
 their edge so they still read 20 to 30 px wide. Every cell keeps its outer
 2 px transparent, so the renderer's mipmaps never pull in a neighbour.
 
+## Half-size copies
+
+Every sheet here ships with a half-size copy, `<sheet>-half.webp`, named by
+its manifest's `halfImage`. A device short of memory (`isConstrainedMemoryClass`,
+`src/render/cesium/memoryClass.js`: touch only, or 4 GB of memory or less)
+draws the copy in place of the sheet (`viewSheetScale`,
+`src/render/cesium/ports.js`), uploaded as it is with no mip levels: about a
+fifth of the whole sheet's texture memory, and a quarter of its decoded
+pixels. Every other device draws the whole sheet. The renderer never resizes
+a sheet: an image of any other size than its manifest says fails to load, and
+its icons keep their flat glyphs.
+
+Each texel of a copy is its 2 × 2 block of the sheet: colour averaged by
+alpha, alpha averaged plainly, rounded half up, and black where the block is
+transparent. A plain average of colour would darken every edge texel by the
+black of the transparent pixels around it. A grey sheet's copy is grey too.
+The copy is lossless WebP that keeps the colour under alpha 0. To write the
+copies of the sheets as they stand (every `public/sprites/*-views.webp`, or
+those named):
+
+```
+node scripts/half-view-sheets.mjs [public/sprites/aircraft-views.webp ...]
+```
+
+`src/data/viewSheet.test.mjs` checks every copy against its sheet, texel for
+texel. A sheet and its copy change together.
+
 ## Changing the sheet
 
 The image and its manifest change together, as one pair: the manifest's layout
@@ -76,6 +104,7 @@ it is drawn from the project's procedural fleet models.
 | Path                        | What it holds                                                                                                             |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `vessel-views.webp`         | 4096 × 2496 px, lossless WebP: 64 px cells, 64 a row, 39 rows. Grey.                                                      |
+| `vessel-views-half.webp`    | Its half-size copy: 2048 × 1248 px, 32 px cells.                                                                          |
 | `src/data/vesselViews.json` | The layout and each subject's first cell, fleet model, bounding radius and model length in metres (`radiusM`, `lengthM`). |
 
 Each subject owns 208 cells in 13 rings, 7.5° apart from straight above down
@@ -111,6 +140,7 @@ which the app imports.
 | Path                           | What it holds                                                                                                                                            |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `satellite-views.webp`         | 4096 × 1856 px, lossless WebP: 64 px cells, 64 a row, 29 rows. Grey: every pixel's red, green and blue are equal.                                        |
+| `satellite-views-half.webp`    | Its half-size copy: 2048 × 928 px, 32 px cells, under the same `revision`.                                                                               |
 | `src/data/satelliteViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, nominal span, bounding radius and render radius. |
 
 ## Layout
@@ -144,6 +174,7 @@ imports.
 | Path                         | What it holds                                                                                                                       |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
 | `transit-views.webp`         | 4096 × 3968 px, lossless WebP: 64 px cells, 64 a row, 62 rows. Grey: every pixel's red, green and blue are equal.                   |
+| `transit-views-half.webp`    | Its half-size copy: 2048 × 1984 px, 32 px cells.                                                                                    |
 | `src/data/transitViews.json` | The layout (`cellPx`, `columns`, `rows`, `ringStepDeg`, `rings`, `fill`) and each subject's first cell, bounding radius and length. |
 
 ## Layout

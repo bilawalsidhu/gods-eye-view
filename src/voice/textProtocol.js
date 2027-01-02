@@ -177,12 +177,25 @@ export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
     'responseGuidance',
   ]);
   value.truncated = true;
+  const fitted = fitRows(value, maxBytes);
+  if (fitted) return fitted;
   for (const key of Object.keys(value)
     .filter((key) => !essential.has(key) && key !== 'truncated')
     .sort((a, b) => jsonBytes(value[b]) - jsonBytes(value[a]))) {
-    value[key] = '[omitted oversized field]';
+    // The live feed's count stays with the area that responseGuidance points to.
+    value[key] =
+      key === 'liveFeed' && value.liveFeed?.countedOver
+        ? {
+            count: value.liveFeed.count,
+            countedOver: value.liveFeed.countedOver,
+          }
+        : '[omitted oversized field]';
     if (jsonBytes(value) <= maxBytes) return value;
   }
+  // Many small fields: the placeholders themselves can take the room.
+  for (const key of Object.keys(value))
+    if (value[key] === '[omitted oversized field]') delete value[key];
+  if (jsonBytes(value) <= maxBytes) return value;
   // Preserve the action outcome while explicitly omitting oversized details.
   return {
     ok: value.ok === true,
@@ -190,4 +203,35 @@ export function boundedToolResult(result, maxBytes = TEXT_TOOL_MAX_BYTES) {
     partial: true,
     error: 'Detailed tool result exceeded the response limit',
   };
+}
+
+/**
+ * A list result (`data.rows`, as capRows builds it) with the most rows from
+ * the start that fit, saying so in `data.truncated` and `data.returned`, so the
+ * rest of `data` (the total, the view) is not lost to the list's size. Null
+ * when there are no rows, or the result is over the limit even without them.
+ */
+function fitRows(value, maxBytes) {
+  const { data } = value;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.rows))
+    return null;
+  const keeping = (count) => ({
+    ...value,
+    data: {
+      ...data,
+      ...(data.returned === undefined ? {} : { returned: count }),
+      truncated: true,
+      rows: data.rows.slice(0, count),
+    },
+  });
+  // All of them is over the limit: that is why the result is being reduced.
+  let kept = -1;
+  for (let low = 0, high = data.rows.length - 1; low <= high;) {
+    const middle = (low + high) >> 1;
+    if (jsonBytes(keeping(middle)) <= maxBytes) {
+      kept = middle;
+      low = middle + 1;
+    } else high = middle - 1;
+  }
+  return kept < 0 ? null : keeping(kept);
 }

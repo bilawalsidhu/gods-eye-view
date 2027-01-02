@@ -72,9 +72,11 @@ const FALLS_BACK = new Set(['src/data/followed.js']);
 const DRAW_FROM_CALLER = new Set([
   './layers/earthquakes',
   './layers/bikeshare',
+  './layers/bikeshare/selection',
   './layers/gnss',
   './layers/perimeters',
   './layers/drone-airspace',
+  './layers/us-tfr',
   './layers/awareness',
   './layers/submarine-cables',
   './layers/alpr',
@@ -88,6 +90,21 @@ const DRAW_FROM_CALLER = new Set([
   // Its icons, wireframes, volumes, plane and gizmo draw through `drawOf`;
   // it picks, projects and reads the eye and the globe through the ports.
   './layers/cctv',
+  // Its parts, which a host may build the layer from, and the application's
+  // constructor, which builds it: the same draws and ports.
+  './layers/cctv/calibration',
+  './layers/cctv/cards',
+  './layers/cctv/controls',
+  './layers/cctv/draw-sets',
+  './layers/cctv/frames',
+  './layers/cctv/geometry-queue',
+  './layers/cctv/ground',
+  './layers/cctv/lifecycle',
+  './layers/cctv/model',
+  './layers/cctv/navigation',
+  './layers/cctv/projection',
+  './layers/cctv/rendering',
+  './app/layers/cctv',
   // Its heat cells and fire glows draw through `drawOf`; its cards and LOD
   // watcher read the eye, projection and frames through the ports.
   './layers/firms',
@@ -147,10 +164,13 @@ const DRAW_FROM_CALLER = new Set([
   // weather shells and the wind flow and relief among them, draw, read the
   // eye and shade the globe through the ports alone.
   './application/layers',
+  './application/layers/compose',
+  './application/surface-services',
   './standalone/catalog',
   // The application's tools (scene director, annotations, embed views,
   // Import): they draw, fly and take clicks through the ports.
   './application/tools',
+  './application/tools/core',
   // It loads no factory: Cockpit moves the camera on the frame port's
   // preUpdate (`frameOf` throws, naming the export, until the caller has
   // loaded it), and its orbital view draws the sensor's swath and reach
@@ -308,8 +328,28 @@ function browserTarget(declaration) {
   return null;
 }
 
+// Files do not change during a run, so each is read and parsed once, each
+// specifier resolved once and each graph walked once: every test walks every
+// public entry's graph, and without these the file took four minutes.
+const sources = new Map();
+const specifiers = new Map();
+const resolved = new Map();
+const graphs = new Map();
+
+/** A repository file's text, read once. */
+function sourceOf(file) {
+  if (!sources.has(file))
+    sources.set(file, readFileSync(path.join(root, file), 'utf8'));
+  return sources.get(file);
+}
+
 function specifiersOf(file) {
-  let code = readFileSync(path.join(root, file), 'utf8');
+  if (!specifiers.has(file)) specifiers.set(file, parseSpecifiers(file));
+  return specifiers.get(file);
+}
+
+function parseSpecifiers(file) {
+  let code = sourceOf(file);
   if (file.endsWith('.vue')) {
     const { descriptor } = parseSfc(code, { filename: file });
     code = [descriptor.script, descriptor.scriptSetup]
@@ -348,6 +388,12 @@ function specifiersOf(file) {
 
 /** A relative specifier as a repository file, or null when it is a package. */
 function resolve(from, specifier) {
+  const key = `${path.dirname(from)}\0${specifier}`;
+  if (!resolved.has(key)) resolved.set(key, resolveUncached(from, specifier));
+  return resolved.get(key);
+}
+
+function resolveUncached(from, specifier) {
   const bare = specifier.split('?')[0];
   if (!bare.startsWith('.')) return null;
   const base = path.join(path.dirname(from), bare);
@@ -366,6 +412,12 @@ function resolve(from, specifier) {
  * what has loaded once the entry has, before any lazy import resolves.
  */
 function reachable(entry, { eager = false } = {}) {
+  const key = `${entry}\0${eager}`;
+  if (!graphs.has(key)) graphs.set(key, walkGraph(entry, eager));
+  return graphs.get(key);
+}
+
+function walkGraph(entry, eager) {
   const seen = new Set([entry]);
   const queue = [entry];
   while (queue.length) {
@@ -435,9 +487,7 @@ function checkLookupFactory(
   const calls = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    new RegExp(`\\b${lookup}\\b`).test(
-      readFileSync(path.join(root, file), 'utf8'),
-    );
+    new RegExp(`\\b${lookup}\\b`).test(sourceOf(file));
   for (const [key, declaration] of Object.entries(pkg.exports)) {
     const target = browserTarget(declaration);
     if (typeof target !== 'string' || !target.startsWith('./src/')) continue;
@@ -523,7 +573,7 @@ test('every public entry that reaches a findDraw caller loads the unbound draw f
   const callsFindDraw = (file) =>
     !file.startsWith('src/render/') &&
     /\.(m?js|vue)$/.test(file) &&
-    /\b(findDraw|drawOf)\(/.test(readFileSync(path.join(root, file), 'utf8'));
+    /\b(findDraw|drawOf)\(/.test(sourceOf(file));
   assert.equal(
     pkg.exports['./render/cesium/unbound'],
     `./${UNBOUND}`,

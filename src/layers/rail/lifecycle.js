@@ -36,7 +36,7 @@ export function createLifecycle({ state, services, parts, timetable }) {
   const methods = {
     id: 'rail',
     name: 'Rail',
-    icon: '🚆',
+    icon: 'train',
     source: 'GTFS-RT',
 
     /**
@@ -97,6 +97,8 @@ export function createLifecycle({ state, services, parts, timetable }) {
 
     /** Hide everything, stop polling, drop all trains. */
     disable(viewer) {
+      // Off, detection never asks: what it was handed goes now.
+      parts.controls?.forgetDetection?.();
       state._enabled = false;
       state._generation += 1;
       clock().clear(state._cameraDebounceTimer);

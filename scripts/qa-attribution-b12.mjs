@@ -64,7 +64,7 @@ const REQUIRED_CREDIT_SUBSTRINGS = [
   'CelesTrak',                   // satellites
   'U.S. Geological Survey',      // earthquakes
   'OpenSky Network',             // flights
-  'AISStream',                   // vessels
+  'Open Waters AIS',             // vessels
   'City of Austin',              // CCTV
   'Radio Browser',               // internet-radio directory
 ];

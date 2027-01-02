@@ -12,6 +12,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 import { t } from '../../../i18n/index.js';
 import UiButton from '../../kit/UiButton.vue';
 import UiCheckbox from '../../kit/UiCheckbox.vue';
+import UiIcon from '../../kit/UiIcon.vue';
 
 const props = defineProps({
   /** [{ value, label }], labels already translated. */
@@ -34,6 +35,7 @@ const emit = defineEmits(['update:modelValue']);
 const open = ref(false);
 const root = ref(null);
 const field = ref(null);
+const list = ref(null);
 
 const keyOf = (group) => group.key ?? group.label;
 /** `now` plus the items of `before` it lacks, each back after the item it followed. */
@@ -111,6 +113,7 @@ function set(values, on) {
   emit('update:modelValue', rows.value.options.map((option) => option.value).filter((v) => picked.has(v)));
 }
 const allTicked = (values) => values.every((value) => props.modelValue.includes(value));
+const partlyTicked = (values) => !allTicked(values) && values.some((value) => props.modelValue.includes(value));
 async function close() {
   open.value = false;
   await nextTick();
@@ -147,18 +150,20 @@ function closeOutside(event) {
   open.value = false;
 }
 watch(open, (shownNow) => {
-  if (shownNow) document.addEventListener('pointerdown', closeOutside, true);
-  else document.removeEventListener('pointerdown', closeOutside, true);
+  if (shownNow) {
+    document.addEventListener('pointerdown', closeOutside, true);
+    void nextTick(() => list.value?.scrollIntoView?.({ block: 'nearest' }));
+  } else document.removeEventListener('pointerdown', closeOutside, true);
 });
 onBeforeUnmount(() => document.removeEventListener('pointerdown', closeOutside, true));
 </script>
 
 <template>
   <div ref="root" class="run-setup__picks-wrap" :data-owns-escape="open ? '' : null" @keydown="onKey" @focusout="onFocusOut">
-    <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span></UiButton>
-    <div v-if="open" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label">
+    <UiButton ref="field" class="run-setup__picks" :label="`${props.label}: ${shown}`" :native-title="false" :aria-expanded="String(open)" :aria-controls="props.id" @click="open = !open"><span class="run-setup__picks-text">{{ shown }}</span><UiIcon class="run-setup__picks-caret" name="arrow_drop_down" :size="null" /></UiButton>
+    <div v-if="open" ref="list" :id="props.id" class="run-setup__picks-list" role="group" :aria-label="props.label">
       <template v-for="section in sections" :key="section.key">
-        <UiCheckbox v-if="section.label" class="run-setup__picks-group" trailing :model-value="allTicked(section.values)" @update:model-value="set(section.values, $event)">
+        <UiCheckbox v-if="section.label" class="run-setup__picks-group" trailing :model-value="allTicked(section.values)" :indeterminate="partlyTicked(section.values)" @update:model-value="set(section.values, $event)">
           <span>{{ section.label }}<span v-if="section.note" class="run-setup__picks-note"> · {{ section.note }}</span></span>
         </UiCheckbox>
         <UiCheckbox v-for="option in section.options" :key="option.value" class="run-setup__pick" :data-value="option.value" :model-value="props.modelValue.includes(option.value)" @update:model-value="set([option.value], $event)">

@@ -373,7 +373,11 @@ test('on a renderer that draws view sheets, local aircraft draw their view along
   assert.deepEqual(draw.viewSheets, [
     [
       AIRCRAFT_VIEWS.id,
-      { ...AIRCRAFT_VIEWS.sheet, image: '/gev/sprites/aircraft-views.webp' },
+      {
+        ...AIRCRAFT_VIEWS.sheet,
+        image: '/gev/sprites/aircraft-views.webp',
+        halfImage: '/gev/sprites/aircraft-views-half.webp',
+      },
     ],
   ]);
   receiver.set({
@@ -663,6 +667,47 @@ test('the trail head runs from the last fix to the marker every frame, dimmed be
   assert.equal(heads().length, 0, 'the head leaves with the selection');
 });
 
+test('the markers move on update frames only, while the map draws every frame', async (t) => {
+  const receiver = fakeReceiver({ mode: 'adsb', connected: true });
+  const clock = { now: 100_000 };
+  const listeners = new Map();
+  const frame = {
+    on(event, callback) {
+      listeners.set(event, callback);
+      return () => listeners.delete(event);
+    },
+  };
+  const viewer = { scene: {} };
+  const camera = fakeCameraPort({
+    pose: { right: { x: 0, y: 1, z: 0 }, up: { x: 0, y: 0, z: 1 } },
+  });
+  const { draw } = bindFakeDraw(viewer, { camera: camera.port, frame });
+  const input = fakeInput(viewer);
+  const updates = { now: true };
+  const { layer } = await enabledLayer(receiver, clock, null, {
+    viewer: { draw, viewer, input },
+    services: {
+      render: {
+        governorRequestRender() {},
+        isUpdateFrame: () => updates.now,
+      },
+    },
+  });
+  t.after(() => layer.destroy());
+  receiver.set({ aircraft: [record()] });
+  await layer.update();
+  clock.now = 100_500;
+  listeners.get('preRender')();
+  const before = latitudeOf(draw, 'local-adsb:abc123');
+  updates.now = false;
+  clock.now = 101_000;
+  listeners.get('preRender')();
+  assert.equal(latitudeOf(draw, 'local-adsb:abc123'), before, 'held still');
+  updates.now = true;
+  listeners.get('preRender')();
+  assert.ok(latitudeOf(draw, 'local-adsb:abc123') > before, 'an update frame');
+});
+
 test('the DISPLAY 3D toggle gives local aircraft their fleet models in their mesh colours', async (t) => {
   const receiver = fakeReceiver({ mode: 'adsb', connected: true });
   const clock = { now: 100_000 };
@@ -850,6 +895,43 @@ test('layer stats guide the operator to the Radio card until ADS-B is streaming'
     layer.getStats().statusMessage,
     'WebUSB needs desktop Chrome or Edge',
   );
+});
+
+test('receiverListening only while the browser ADS-B receiver streams with nothing heard', async (t) => {
+  const clock = { now: 100_000 };
+  const receiver = fakeReceiver();
+  const feeds = fakeFeeds({
+    configured: true,
+    feeds: [{ band: '978', label: '978 MHz UAT', status: 'live' }],
+  });
+  const { layer } = await enabledLayer(receiver, clock, feeds);
+  t.after(() => layer.destroy());
+
+  // The 978 feed streams with no aircraft and no browser receiver.
+  assert.equal(layer.getStats().status, 'streaming');
+  assert.equal(layer.getStats().receiverListening, false);
+  receiver.set({ connected: true, status: 'streaming', mode: 'fm' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'tuning', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: false, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, false);
+
+  receiver.set({ connected: true, status: 'streaming', mode: 'adsb' });
+  assert.equal(layer.getStats().receiverListening, true);
+
+  receiver.set({ aircraft: [record({ lat: null, lon: null })] });
+  // A message without a position is still heard.
+  assert.equal(layer.getStats().count, 0);
+  assert.equal(layer.getStats().receiverListening, false);
+
+  // Listening returns once the last heard aircraft's record expires.
+  clock.now = 160_000;
+  await layer.update();
+  assert.equal(layer.getStats().receiverListening, true);
+  assert.equal(layer.getStats().lastUpdate, null);
 });
 
 test('the receiver line names every band and source that heard the aircraft', () => {

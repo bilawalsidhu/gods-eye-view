@@ -19,8 +19,10 @@ const cards = {
   card: null,
   view: { center: { lat: 10, lon: 20 } },
   panelSurface: 'view',
-  liveLayers: () => [{ id: 'ships', name: 'Ships', stats: { count: 8 } }],
-  allLayers: () => [],
+  liveLayers: () => [],
+  allLayers: () => [
+    { id: 'ships', name: 'Ships', enabled: true, stats: { count: 8 } },
+  ],
   valueAt: () => undefined,
   layerModule: () => ({ getAnalystRecords: () => [] }),
   sourceOf: () => null,

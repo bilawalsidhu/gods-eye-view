@@ -3,7 +3,11 @@
  * displayed type and a representative bridge eye height from the AIS type.
  * The Cockpit owns camera placement; this module owns what AIS says.
  */
-import { normalizeVesselType } from '../../data/vesselTypes.js';
+import {
+  isFixedMarkKind,
+  nonVesselKind,
+  normalizeVesselType,
+} from '../../data/vesselTypes.js';
 import { displayVesselType } from '../../data/vesselLabels.js';
 import { KNOT_MPS } from '../../data/units.js';
 import { finiteNumber } from './records.js';
@@ -90,9 +94,14 @@ export function vesselEyeHeightM(type) {
  * moves: a ship faces its true heading while current and wind set it along
  * its course over ground. Either falls back to the other when one is missing.
  * @param {object|null} record Vessel record from the vessel layer.
+ * @param {?string} [mark] What it is when not a vessel ({@link nonVesselKind}),
+ *   when the caller already knows: worked out from the record otherwise.
  * @returns {object|null} Subject info, or null without a usable fix.
  */
-export function vesselCockpitInfo(record) {
+export function vesselCockpitInfo(
+  record,
+  mark = record ? nonVesselKind(record) : null,
+) {
   if (!record?.id) return null;
   const latitude = Number(record.lat);
   const longitude = Number(record.lon);
@@ -132,6 +141,10 @@ export function vesselCockpitInfo(record) {
     eyeHeightM: vesselEyeHeightM(record.type),
     stale: (record.missedRefreshes || 0) > 0,
     onGround: false,
+    // A fixed mark (an aid to navigation, station, platform or distress
+    // beacon) has no bridge: the view is not offered on it. A vessel and a
+    // search-and-rescue aircraft can be entered.
+    enterable: !isFixedMarkKind(mark),
   };
 }
 

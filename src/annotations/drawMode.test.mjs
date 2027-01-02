@@ -24,6 +24,7 @@ import {
   MAX_VERTICES,
   MAX_FREEHAND_SAMPLES,
 } from './drawMode.js';
+import { uncrossedRing } from '../data/areaGeometry.js';
 
 test('shapes normalize to area, line or pin, and unknown words fall back to area', () => {
   assert.equal(normalizeShape('route'), 'line');
@@ -477,4 +478,27 @@ test('a freehand stroke becomes a smooth closed outline of at most MAX_VERTICES 
   addVertex(dot, { lon: 27.9, lat: 43.2 });
   addVertex(dot, { lon: 27.90001, lat: 43.2 });
   assert.equal(finishReason(dot), 'too-few');
+});
+
+test('a freehand stroke that runs over its own start is an area without the small loop', () => {
+  const stroke = (from, to) => {
+    const session = createDrawSession('free');
+    for (let degrees = from; degrees <= to; degrees += 3) {
+      const angle = (degrees * Math.PI) / 180;
+      // Past a full turn it goes from inside its start to outside it.
+      const radius = 0.1 + (degrees > 340 ? (degrees - 370) * 0.0006 : 0);
+      addVertex(session, {
+        lon: 10 + radius * Math.cos(angle),
+        lat: 50 + 0.6 * radius * Math.sin(angle),
+      });
+    }
+    return finishSpec(session).ring;
+  };
+  const crossing = stroke(0, 385);
+  assert.equal(uncrossedRing(crossing), crossing, 'it crosses itself nowhere');
+  assert.deepEqual(crossing[0], crossing.at(-1));
+  const round = stroke(0, 339);
+  const area = (ring) =>
+    ringAreaM2(ring.slice(0, -1).map(([lon, lat]) => ({ lon, lat })));
+  assert.ok(Math.abs(area(crossing) / area(round) - 1) < 0.03);
 });

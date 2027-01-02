@@ -7,6 +7,8 @@ import { assertOneShape } from '../../testSupport/detectionShape.mjs';
 import { aidSprite, vesselSprite } from '../../data/vesselSprites.js';
 import { VESSEL_VIEWS } from '../../data/vesselViews.js';
 import { loadFleetModelSet } from '../../data/fleetModels.js';
+import { poseAt } from '../../testSupport/cameraPoses.mjs';
+import { recordFrameTest, viewFrameOf } from '../../geo/viewFrame.js';
 import { fetchPublicFile } from '../../testSupport/fleetGlb.mjs';
 import {
   FLEET_TEST_POLICY,
@@ -29,6 +31,8 @@ function setup(
     if (originalDocument === undefined) delete globalThis.document;
     else globalThis.document = originalDocument;
   });
+  /** Whether the frame under way is an update frame (renderGovernor.js). */
+  const frame = { update: true };
   const layer = createVesselLayer({
     source: { getSnapshot: async () => ({ records: [] }) },
     services: {
@@ -60,6 +64,7 @@ function setup(
         holdContinuousRender: noop,
         releaseContinuousRender: noop,
         governorRequestRender: noop,
+        isUpdateFrame: () => frame.update,
       },
     },
   });
@@ -88,7 +93,7 @@ function setup(
     [...draw.sets.values()].find(
       (record) => record.kind === 'icons' && !record.disposed,
     );
-  return { layer, viewer, icons, draw };
+  return { layer, viewer, icons, draw, frame };
 }
 
 const T = 1_000_000;
@@ -342,7 +347,11 @@ test('on a renderer that draws view sheets a vessel is a view of its hull, an ai
   assert.deepEqual(draw.viewSheets, [
     [
       VESSEL_VIEWS.id,
-      { ...VESSEL_VIEWS.sheet, image: '/gev/sprites/vessel-views.webp' },
+      {
+        ...VESSEL_VIEWS.sheet,
+        image: '/gev/sprites/vessel-views.webp',
+        halfImage: '/gev/sprites/vessel-views-half.webp',
+      },
     ],
   ]);
   const set = icons();
@@ -525,6 +534,50 @@ test("an aid's buoy model takes over by its drawn size, not at a fixed range whe
   assert.equal(models.drawn('993672155').length, 1, 'close: its buoy');
 });
 
+test('the vessels do their frame pass on update frames only, while the map draws every frame', async (t) => {
+  const models = await fleetModelFakes();
+  const { layer, viewer, draw, frame } = setup(t, {
+    capabilities: new Set(['motionSegments', 'viewSheets', 'iconTrueSize']),
+    fleet: models.fleet,
+    scene: true,
+  });
+  models.watch(draw);
+  const aid = {
+    mmsi: '993672155',
+    type: 'Safe Water',
+    length: 10,
+    lat: 51.95,
+    lon: 4.05,
+    last_position_epoch: T / 1000,
+  };
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [aid]);
+  layer.testing.parts.rendering.installRuntime(viewer);
+  const eye = Cesium.Cartesian3.fromDegrees(4.05, 51.95, 40);
+  viewer.camera.positionWC = eye;
+  viewer.camera.positionCartographic = Cesium.Cartographic.fromDegrees(
+    4.05,
+    51.95,
+    40,
+  );
+  viewer.camera.directionWC = Cesium.Cartesian3.negate(
+    Cesium.Cartesian3.normalize(eye, new Cesium.Cartesian3()),
+    new Cesium.Cartesian3(),
+  );
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) {
+      viewer.scene.preRender.raiseEvent();
+      models.load();
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  frame.update = false;
+  await frames();
+  assert.equal(models.drawn('993672155').length, 0, 'no pass between them');
+  frame.update = true;
+  await frames();
+  assert.equal(models.drawn('993672155').length, 1, 'an update frame');
+});
+
 test('deep zoom brackets follow hull length, beam and heading on both query paths', (t) => {
   const { layer, viewer } = setup(t, {
     scene: true,
@@ -564,4 +617,25 @@ test('deep zoom brackets follow hull length, beam and heading on both query path
   const far = layer.getDetectableObjectById('111');
   assert.equal(far.bracketHalfWidth, far.bracketHalfHeight);
   assert.ok(far.bracketHalfWidth >= 5 && far.bracketHalfWidth < halfBeam);
+});
+
+test('following the clock, a vessel is in view where it is drawn at the time', (t) => {
+  const { layer, viewer } = setup(t);
+  layer.testing._followClockForTest(T + 10_000);
+  layer.testing.parts.snapshots.reconcileVessels(viewer, [row(minuteFixes)]);
+  layer.testing._runClockPassForTest(T + 10_000);
+  const record = layer.testing.vesselState.state.records.byId.get('111');
+  const analystRow = {
+    id: 'PACIFIC STAR',
+    vesselId: '111',
+    lat: record.lat,
+    lon: record.lon,
+  };
+  // About 700 m of water, north to south.
+  const over = (lat) => recordFrameTest(viewFrameOf(poseAt(lat, 4.05, 600)));
+  for (const layerId of ['ais-live-vessels', 'vessels'])
+    for (const item of [record, analystRow]) {
+      assert.equal(over(51.9317)(layerId, item), true);
+      assert.equal(over(51.95)(layerId, item), false, 'its last report');
+    }
 });

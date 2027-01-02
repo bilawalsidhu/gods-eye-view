@@ -65,6 +65,7 @@ function fixture(
   const icons = createContactIcons();
   const data = new Map();
   const replanned = [];
+  const plannedWith = [];
   let recedeSyncs = 0;
   let farScaleSyncs = 0;
   let displayMs = 1_000;
@@ -121,7 +122,10 @@ function fixture(
         asked.push(['_aboveHorizon', position.x]);
         return horizon.isPointVisible(position);
       },
-      _planIcon: (id) => replanned.push(id),
+      _planIcon: (id, options) => {
+        replanned.push(id);
+        plannedWith.push([id, options]);
+      },
       _syncRecede: () => {
         recedeSyncs += 1;
       },
@@ -165,6 +169,7 @@ function fixture(
     thinning,
     tuning,
     replanned,
+    plannedWith,
     get recedeSyncs() {
       return recedeSyncs;
     },
@@ -316,6 +321,8 @@ test('unthinning replans expired contacts and re-enables focus recovery', () => 
   f.setPose(nadir(10, 48, 5_000));
   f.thinning.refresh(1);
   assert.deepEqual(f.replanned, [thinnedId]);
+  // Planned as shown again: a host's planner starts it where it is now.
+  assert.deepEqual(f.plannedWith.at(-1), [thinnedId, { shownAgain: true }]);
   assert.equal(f.flightState._iconFocusActive, 1);
 });
 

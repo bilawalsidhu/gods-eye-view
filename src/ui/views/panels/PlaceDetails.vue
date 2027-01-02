@@ -40,11 +40,17 @@ const finder = useLayerFinderStore();
 const airport = computed(() => props.card.place?.airport || null);
 
 const { weather, zone, pending } = useCardWeather(() => props.card, store);
-const weatherFigure = computed(() => {
+// The weather tile: "…" until its first read answers, and words where a read
+// brought nothing, so neither passes for a reading.
+const weatherTile = computed(() => {
   const here = weather.value;
-  return Number.isFinite(here?.temperatureC) ? t('{n} °C', { n: formatNumber(Math.round(here.temperatureC)) }) : '—';
+  const tile = { field: 'weather', label: t('Weather') };
+  if (Number.isFinite(here?.temperatureC))
+    return { ...tile, number: t('{n} °C', { n: formatNumber(Math.round(here.temperatureC)) }), title: t(weatherLook(here.weatherCode).label) };
+  if (pending.value) return { ...tile, number: '…', busy: true };
+  const missing = t('No weather reading here.');
+  return { ...tile, number: missing, title: missing, status: true };
 });
-const weatherWords = computed(() => (Number.isFinite(weather.value?.temperatureC) ? t(weatherLook(weather.value.weatherCode).label) : ''));
 
 // The flights the flights layer has loaded around an airport, read on the
 // card's own refresh. Their ground speeds are kept from read to read, so a
@@ -111,10 +117,10 @@ const tiles = computed(() =>
           ? { field: 'departing', label: t('Departing'), number: '—', title: flightsOffHint.value }
           : { field: 'departing', label: t('Departing'), ...trafficFigure('departing') },
         { field: 'runways', label: t('Runways'), number: airport.value.runways ? formatNumber(airport.value.runways) : '—' },
-        { field: 'weather', label: t('Weather'), number: weatherFigure.value, title: weatherWords.value },
+        weatherTile.value,
       ]
     : [
-        { field: 'weather', label: t('Weather'), number: weatherFigure.value, title: weatherWords.value },
+        weatherTile.value,
         { field: 'daylight', label: t('Daylight'), number: daylight.value },
       ],
 );
@@ -170,9 +176,9 @@ function openSuggestions() {
   <div class="place-details place-details--ordered" :class="{ 'place-details--airport': airport }">
     <PlaceLine :lat="card.lat" :lon="card.lon" :name="card.title" :from="card.place?.from || 'search'" :airport="airport" :headed="false" :time="time" />
     <div v-if="tiles.length" class="entity-card__tiles place-details__tiles entity-card__tiles--strip" :style="{ gridTemplateColumns: `repeat(${tiles.length}, minmax(0, 1fr))` }">
-      <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined">
+      <div v-for="tile in tiles" :key="tile.field" class="entity-card__tile" :data-field="tile.field" :title="tile.title || undefined" :aria-busy="tile.busy || undefined">
         <span>{{ tile.label }}</span>
-        <strong><abbr v-if="tile.marked" class="place-details__estimate" :title="tile.title">{{ tile.number }}</abbr><template v-else>{{ tile.number }}</template></strong>
+        <strong :class="{ 'entity-card__tile-status': tile.status }"><abbr v-if="tile.marked" class="place-details__estimate" :title="tile.title">{{ tile.number }}</abbr><template v-else>{{ tile.number }}</template></strong>
       </div>
     </div>
     <a v-if="tiles.length && weather?.source === 'open-meteo' && Number.isFinite(weather.temperatureC)" class="entity-card__weather-credit" href="https://open-meteo.com/" target="_blank" rel="noopener">{{ t('Weather data by Open-Meteo.com') }}</a>

@@ -63,8 +63,8 @@ test('first run opens with Scope ON and 100% feather at every default surface', 
   assert.match(indexHtml, /id="scope-feather-value"[^>]*>100%</,
     'index.html: and its readout agrees with the handle');
 
-  assert.match(indexHtml, /<input type="checkbox" id="scope-toggle"[^>]*\schecked\s*\/?>/,
-    'the native Scope checkbox starts checked');
+  assert.match(indexHtml, /<button[^>]*\saria-pressed="true"[^>]*\sid="scope-toggle"[^>]*>ON<\/button>/,
+    'the Scope toggle starts ON');
 
   // The link this session generates must describe what this session draws,
   // for the window before the first _syncShareState.
@@ -217,7 +217,7 @@ test('detection-on-by-default is a default, not an operator override', () => {
   // A factory default is not that. If applying the baseline set the flag, a
   // fresh session would silently lose the style auto-enable behaviour — a
   // separate landed feature, taken out by an unrelated change.
-  const applyDefaults = uiBlock('  _applyGlobalPostDefaults({ keepHudVariant = false } = {}) {', '\n  }\n');
+  const applyDefaults = uiBlock('  _applyGlobalPostDefaults() {', '\n  }\n');
   assert.match(applyDefaults, /this\._setDetectionMode\(defaults\.detectionMode\)/,
     'the baseline still goes through the real detection path');
   assert.doesNotMatch(applyDefaults, /_detectionUserOverridden/,

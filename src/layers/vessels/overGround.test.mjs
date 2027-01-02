@@ -10,10 +10,7 @@ import {
 } from '../../sources/live/vessels.js';
 import { nonVesselKind } from '../../data/vesselTypes.js';
 import { fromDegrees, toLonLatH } from '../../geo/ellipsoid.js';
-import * as Cesium from 'cesium';
 import { STATION_FLOOR_MAX_REFUSALS, VESSEL_LIFT_M } from './policy.js';
-import { headlessCamera } from '../../render/cesium/cameraGoldens.js';
-import { createCesiumCamera } from '../../render/cesium/camera.js';
 import { nonVesselSprite } from '../../data/vesselSprites.js';
 import { createVesselLayer } from './index.js';
 import { bindRenderer } from '../../render/rendererOf.js';
@@ -777,21 +774,20 @@ test('a share link names a station whose ground is not known: it is restored onc
     camera,
   });
   const restore = { origin: 'share-restore' };
-  // Not selected or followed while it is not drawn: the restore asks again.
+  // Not selected while it is not drawn: the restore asks again.
   assert.equal(layer.selectById('002320001', restore), false);
-  assert.equal(layer.trackById('002320001', restore), false);
   assert.equal(layer.getSelectedInfo(), null);
-  assert.equal(camera.followed, null);
   ground.set(54.5, 10.2, 120);
   layer.testing.parts.rendering.updateVisibility(true);
-  assert.equal(layer.trackById('002320001', restore), true);
-  near(heightOf(camera.followed.position()), 120 + VESSEL_LIFT_M, 'followed');
+  assert.equal(layer.selectById('002320001', restore), true);
   near(heightOf(layer.getSelectedFix().position), 120 + VESSEL_LIFT_M, 'fix');
+  // A station never moves: it is selected, never followed.
+  assert.equal(layer.trackById('002320001', restore), false);
+  assert.equal(camera.followed, null);
   // It reports from ground not known yet: nothing hands out a sea-level
   // stand-in for it.
   await refresh([station(54.8, 600)], 600);
   assert.equal(layer.getSelectedInfo()?.id, '002320001');
-  assert.equal(camera.followed.position(), null);
   assert.equal(layer.getSelectedFix(), null);
   assert.equal(layer.getCockpitSubject(), null);
 });
@@ -981,85 +977,6 @@ test('a selected station whose ground is no longer known has no card, and gets i
   ground.set(54.8, 10.2, 90);
   layer.testing.parts.rendering.updateVisibility(true);
   assert.ok(stationCard(cards()), 'carded again');
-});
-
-test("the follow camera holds while a followed station's ground is not known, not at its hidden icon", async () => {
-  const ground = scriptedGround();
-  ground.set(54.5, 10.2, 120);
-  const camera = followingCamera();
-  const station = (latitude, observedAtMs) =>
-    observation('002320001', {
-      type: 'Coast Station',
-      speedMps: 0,
-      latitude,
-      observedAtMs,
-    });
-  const drawSet = {
-    id: 'vessel-icons',
-    show: true,
-    upsert() {},
-    remove() {},
-    dispose() {},
-  };
-  const { layer, refresh } = await setupVesselLayer([station(54.5, 500)], {
-    groundFloor: ground.groundFloor,
-    camera,
-    drawSet,
-  });
-  assert.equal(layer.trackById('002320001'), true);
-  const target = camera.followed;
-  assert.deepEqual(target.item, { set: 'vessel-icons', id: '002320001' });
-  // The production follow over a headless camera, whose draw port still
-  // holds the hidden icon at a provisional place on the sea.
-  const { scene, camera: cesiumCamera } = headlessCamera();
-  for (const name of ['preUpdate', 'postUpdate', 'preRender', 'postRender'])
-    scene[name] = new Cesium.Event();
-  scene.requestRender = () => {};
-  scene.screenSpaceCameraController = {
-    inertiaZoom: 0.8,
-    minimumZoomDistance: 1,
-  };
-  const entities = new Cesium.EntityCollection();
-  let tracked;
-  const widget = {
-    scene,
-    camera: cesiumCamera,
-    entities,
-    clock: { currentTime: Cesium.JulianDate.fromDate(new Date(0)) },
-    trackedEntityChanged: new Cesium.Event(),
-    get trackedEntity() {
-      return tracked;
-    },
-    set trackedEntity(value) {
-      tracked = value;
-    },
-  };
-  const provisional = Cesium.Cartesian3.fromDegrees(10.2, 54.8, 3);
-  const { port } = createCesiumCamera({
-    scene,
-    camera: cesiumCamera,
-    widget,
-    report: (error) => {
-      throw error;
-    },
-    itemPosition: (item) =>
-      item.id === '002320001' ? Cesium.Cartesian3.clone(provisional) : null,
-  });
-  port.follow(target);
-  const followedAt = () =>
-    entities.values[0].position.getValue(widget.clock.currentTime);
-  assert.ok(followedAt(), 'followed at its item on known ground');
-  // Its position corrected into a cell whose ground is not known: the
-  // camera is given no position, not the hidden icon's.
-  await refresh([station(54.8, 600)], 600);
-  assert.equal(followedAt() ?? null, null);
-  // The ground lands: it is followed at its drawn item again.
-  ground.set(54.8, 10.2, 90);
-  layer.testing.parts.rendering.updateVisibility(true);
-  assert.ok(
-    Cesium.Cartesian3.equals(followedAt(), provisional),
-    'at its drawn item',
-  );
 });
 
 test('AIS altitude sentinel 4095 is rejected at the snapshot boundary and analyst record while sarAircraft survives independently', async () => {

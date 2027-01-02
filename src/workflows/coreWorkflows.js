@@ -1,10 +1,13 @@
 /**
  * The workflows Core offers without a server or a key. Text a run shows is
  * either data (a camera's name), kept as a string, or English source text
- * with values, `{text, values}`, translated where it is shown.
+ * kept to be worded where it is shown: `{text, values}` (msg()), or
+ * `{text, one, count, values}` (msgn()) for a count with its plural. A
+ * summary worded with tn() when the run ends (cameras, found passes) stays
+ * in that language.
  */
 import { ToolError } from '../tools/catalog.js';
-import { formatNumber, msg, t, tn } from '../i18n/index.js';
+import { formatNumber, msg, msgn, t, tn } from '../i18n/index.js';
 import { defineWorkflow } from './registry.js';
 import { listedUntil } from './runText.js';
 import { greatCircleKm } from '../geoDistance.js';
@@ -123,6 +126,25 @@ const pointOrFail = (scope) => {
   return point;
 };
 
+/**
+ * A drawn polygon's rings for find_cctv_cameras's `outline`; null for any
+ * other scope, or a shape past the tool's limits, which its box stands for.
+ */
+function outlineRings(scope) {
+  const { type, coordinates } = scope?.outline ?? {};
+  const rings =
+    type === 'Polygon'
+      ? coordinates
+      : type === 'MultiPolygon'
+        ? coordinates.flat()
+        : null;
+  return rings?.length &&
+    rings.length <= 64 &&
+    rings.every((ring) => ring.length >= 3 && ring.length <= 2_000)
+    ? rings.map((ring) => ring.map(([lon, lat]) => [lon, lat]))
+    : null;
+}
+
 const finite = (value, fallback) => (Number.isFinite(value) ? value : fallback);
 
 export const liveCamerasWorkflow = defineWorkflow({
@@ -141,6 +163,7 @@ export const liveCamerasWorkflow = defineWorkflow({
     'cctv cameras',
   ],
   group: 'verify',
+  section: 'cameras',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'] },
   controls: [
     {
@@ -173,11 +196,14 @@ export const liveCamerasWorkflow = defineWorkflow({
       return { area: { lat, lon, radius_km: km }, limit };
     }
     const box = scopeBox(scope);
-    if (box)
+    if (box) {
+      const outline = outlineRings(scope);
       return {
         area: { bbox: [box.west, box.south, box.east, box.north] },
+        ...(outline && { outline }),
         limit,
       };
+    }
     const { lat, lon } = pointOrFail(scope);
     return {
       area: { lat, lon, radius_km: finite(params.radiusKm, 2) },
@@ -196,19 +222,27 @@ export const liveCamerasWorkflow = defineWorkflow({
         tone: 'warning',
       });
     if (data.truncated)
-      fallbacks.push({
-        text: msg('Showing the nearest {returned} of {total} cameras.'),
-        values: { returned: data.returned, total: data.total },
-      });
+      fallbacks.push(
+        msgn(
+          data.returned,
+          'Showing the nearest {returned} of {total} cameras.',
+          'Showing the nearest {returned} of {total} cameras.',
+          { returned: data.returned, total: data.total },
+        ),
+      );
     for (const entry of data.catalog_trimmed ?? [])
-      fallbacks.push({
-        text: msg('{pack} serves {served} of its {available} cameras.'),
-        values: {
-          pack: entry.pack,
-          served: entry.served,
-          available: entry.available,
-        },
-      });
+      fallbacks.push(
+        msgn(
+          entry.served,
+          '{pack} serves {served} of its {available} cameras.',
+          '{pack} serves {served} of its {available} cameras.',
+          {
+            pack: entry.pack,
+            served: entry.served,
+            available: entry.available,
+          },
+        ),
+      );
     return {
       summary: rows.length
         ? tn(data.total ?? rows.length, '{count} camera', '{count} cameras', {
@@ -242,6 +276,19 @@ const SATELLITE_CATEGORIES = [
   { value: 'classified', label: msg('Classified') },
   { value: 'starlink', label: 'Starlink' }, // i18n-ignore: constellation name
 ];
+
+/** The longest satellite name the pass searches take (tools/queries/space.js). */
+const SATELLITE_NAME_MAX = 80;
+/** The satellite typed in Setup, trimmed; one too long to search is refused. */
+function satelliteTyped(params) {
+  const typed = String(params.satellite ?? '').trim();
+  if ([...typed].length > SATELLITE_NAME_MAX)
+    throw new ToolError(
+      'invalid_arguments',
+      `That satellite name is too long: use ${SATELLITE_NAME_MAX} characters or fewer.`,
+    );
+  return typed;
+}
 
 /** What a Category asked for: a list, or one word from a run saved before. */
 const asked = (value) =>
@@ -316,7 +363,7 @@ export const satellitePassWorkflow = defineWorkflow({
   // Only the place's centre counts, so a buffer would change nothing.
   buffer: false,
   tool: 'next_satellite_pass',
-  title: msg('Next pass of a satellite'),
+  title: msg('Satellite overhead pass'),
   summary: msg(
     'Every pass of a satellite over the place in the time window: rise, peak and set.',
   ),
@@ -326,12 +373,16 @@ export const satellitePassWorkflow = defineWorkflow({
     'satellite pass',
     'satellite passes',
     'next pass',
+    // Its former title still finds it, and a run kept under it still reads
+    // in the person's language (the catalogs keep the key).
+    msg('Next pass of a satellite').toLowerCase(),
   ],
   phraseParams: {
     'iss pass': { satellite: 'ISS', category: ['stations'] },
     'next iss pass': { satellite: 'ISS', category: ['stations'] },
   },
   group: 'monitor',
+  section: 'imagery',
   // The observer stands still: a selected aircraft or satellite is not one.
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
@@ -376,6 +427,7 @@ export const satellitePassWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
+    satelliteTyped(params);
     const { satellite, picked } = passSearch(params);
     return {
       location: { lat, lon },
@@ -478,24 +530,60 @@ export const satellitePassWorkflow = defineWorkflow({
       );
     // With "Only visible passes" on, a pass may well come, just not one to see.
     const visibleOnly = Boolean(params.visibleOnly);
+    const noPass = { deg: finite(params.minElevationDeg, 10), hours };
     if (!passes.length)
       fallbacks.push({
-        text: visibleOnly
-          ? msg('No visible pass above {deg}° in the next {hours} hours.')
-          : msg('No pass above {deg}° in the next {hours} hours.'),
-        values: { deg: finite(params.minElevationDeg, 10), hours },
+        ...(visibleOnly
+          ? msgn(
+              hours,
+              'No visible pass above {deg}° in the next {hours} hour.',
+              'No visible pass above {deg}° in the next {hours} hours.',
+              noPass,
+            )
+          : msgn(
+              hours,
+              'No pass above {deg}° in the next {hours} hour.',
+              'No pass above {deg}° in the next {hours} hours.',
+              noPass,
+            )),
         tone: 'warning',
       });
     const n = passes.length;
-    const values = { count: formatNumber(n), hours: formatNumber(hours) };
+    // tn() takes one count: word each counted clause apart, then join them.
+    const passCount = tn(n, '{count} pass', '{count} passes', {
+      count: formatNumber(n),
+    });
+    const nextHours = tn(
+      hours,
+      'in the next {hours} hour',
+      'in the next {hours} hours',
+      {
+        hours: formatNumber(hours),
+      },
+    );
+    const ofSatellites = tn(
+      data.searched,
+      'of {m} satellite',
+      'of {m} satellites',
+      {
+        m: formatNumber(data.searched),
+      },
+    );
     let summary;
     if (!n)
-      summary = {
-        text: visibleOnly
-          ? msg('No visible pass in the next {hours} hours')
-          : msg('No pass in the next {hours} hours'),
-        values: { hours },
-      };
+      summary = visibleOnly
+        ? msgn(
+            hours,
+            'No visible pass in the next {hours} hour',
+            'No visible pass in the next {hours} hours',
+            { hours },
+          )
+        : msgn(
+            hours,
+            'No pass in the next {hours} hour',
+            'No pass in the next {hours} hours',
+            { hours },
+          );
     else if (data.searched <= 1)
       summary = data.capped
         ? tn(
@@ -503,35 +591,30 @@ export const satellitePassWorkflow = defineWorkflow({
             '{satellite} · first {count} pass, until {time}',
             '{satellite} · first {count} passes, until {time}',
             {
-              ...values,
+              count: formatNumber(n),
               satellite: passes[0].satellite,
               time: listedUntil(passes[n - 1].rise, data.window?.from),
             },
           )
-        : tn(
-            n,
-            '{satellite} · {count} pass in the next {hours} hours',
-            '{satellite} · {count} passes in the next {hours} hours',
-            { ...values, satellite: passes[0].satellite },
-          );
+        : t('{satellite} · {passes} {window}', {
+            satellite: passes[0].satellite,
+            passes: passCount,
+            window: nextHours,
+          });
     else if (data.capped)
-      summary = tn(
-        n,
-        'First {count} pass of {m} satellites, until {time}',
-        'First {count} passes of {m} satellites, until {time}',
-        {
-          ...values,
-          m: formatNumber(data.searched),
-          time: listedUntil(passes[n - 1].rise, data.window?.from),
-        },
-      );
+      summary = t('{passes} {satellites}, until {time}', {
+        passes: tn(n, 'First {count} pass', 'First {count} passes', {
+          count: formatNumber(n),
+        }),
+        satellites: ofSatellites,
+        time: listedUntil(passes[n - 1].rise, data.window?.from),
+      });
     else
-      summary = tn(
-        n,
-        '{count} pass of {m} satellites in the next {hours} hours',
-        '{count} passes of {m} satellites in the next {hours} hours',
-        { ...values, m: formatNumber(data.searched) },
-      );
+      summary = t('{passes} {satellites} {window}', {
+        passes: passCount,
+        satellites: ofSatellites,
+        window: nextHours,
+      });
     return {
       summary,
       layout: 'passList',
@@ -551,7 +634,7 @@ export const satellitePassWorkflow = defineWorkflow({
 });
 
 // A passes list searches whole categories in low orbit; Starlink's
-// thousands are left to Next pass of a satellite, and Telecom (GPS, Galileo,
+// thousands are left to Satellite overhead pass, and Telecom (GPS, Galileo,
 // GLONASS, geostationary) has no satellite low enough.
 const PASS_LIST_CATEGORIES = SATELLITE_CATEGORIES.filter(
   (option) => !['starlink', 'nav', 'telecom'].includes(option.value),
@@ -743,6 +826,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   // Its name before it was Imaging passes still finds it.
   phrases: ['satellite passes over', 'satellite passes', 'satellites passing'],
   group: 'monitor',
+  section: 'imagery',
   appliesTo: { scopes: ['entity', 'aoi', 'scene'], moving: false },
   controls: [
     {
@@ -763,7 +847,7 @@ export const satellitePassesWorkflow = defineWorkflow({
     {
       param: 'satellite',
       kind: 'text',
-      label: msg('Only satellites named (optional)'),
+      label: msg('Satellite (optional)'),
       default: '',
     },
     {
@@ -797,7 +881,7 @@ export const satellitePassesWorkflow = defineWorkflow({
   ],
   toArgs(params, scope) {
     const { lat, lon } = pointOrFail(scope);
-    const satellite = String(params.satellite ?? '').trim();
+    const satellite = satelliteTyped(params);
     // A shape or a box is judged by its outline, not a circle round its centre.
     const area = placePoints(placeOf(scope));
     // Nothing ticked is all of them; one it cannot list is imaging, as before.
@@ -841,24 +925,29 @@ export const satellitePassesWorkflow = defineWorkflow({
         tone: 'warning',
       });
     else if (data.show !== 'all' && data.without_sensor_data > 0)
-      fallbacks.push({
-        text: msg(
+      fallbacks.push(
+        msgn(
+          data.without_sensor_data,
+          '{n} satellite has no sensor data and is left out; Show all lists it.',
           '{n} satellites have no sensor data and are left out; Show all lists them.',
+          { n: data.without_sensor_data },
         ),
-        values: { n: data.without_sensor_data },
-      });
+      );
     if (data.show !== 'all' && data.edge_only > 0)
-      fallbacks.push({
-        text: msg(
+      fallbacks.push(
+        msgn(
+          data.edge_only,
+          '{n} satellite reaches the place only at the edge, past the angles its operator usually uses; Show all lists it.',
           '{n} satellites reach the place only at the edge, past the angles their operators usually use; Show all lists them.',
+          { n: data.edge_only },
         ),
-        values: { n: data.edge_only },
-      });
+      );
     const observer = data.location
       ? { lat: data.location.lat, lon: data.location.lon }
       : null;
     const typed = scope?.kind === 'aoi' && !scope.drawn;
     const pinned = observer && (typed || scope?.kind === 'scene');
+    // msgn() takes one count: each counted clause is its own, joined by the summary's text.
     const values = {
       ahead: upcoming.total,
       back: recent.total,
@@ -871,16 +960,44 @@ export const satellitePassesWorkflow = defineWorkflow({
       summary:
         data.show === 'all'
           ? {
-              text: msg(
-                '{ahead} satellites pass over in the next {hoursAhead} h; {back} passed in the last {hoursBack} h',
-              ),
-              values,
+              text: msg('{upcoming}; {recent}'),
+              values: {
+                upcoming: msgn(
+                  values.ahead,
+                  '{ahead} satellite passes over in the next {hoursAhead} h',
+                  '{ahead} satellites pass over in the next {hoursAhead} h',
+                  values,
+                ),
+                recent: msgn(
+                  values.back,
+                  '{back} passed in the last {hoursBack} h',
+                  '{back} passed in the last {hoursBack} h',
+                  values,
+                ),
+              },
             }
           : {
-              text: msg(
-                'In the next {hoursAhead} h {swath} satellites have the place in their swath and {reach} can point or look at it; {back} could in the last {hoursBack} h',
-              ),
-              values,
+              text: msg('{inSwath} and {inReach}; {recent}'),
+              values: {
+                inSwath: msgn(
+                  values.swath,
+                  'In the next {hoursAhead} h {swath} satellite has the place in its swath',
+                  'In the next {hoursAhead} h {swath} satellites have the place in their swath',
+                  values,
+                ),
+                inReach: msgn(
+                  values.reach,
+                  '{reach} can point or look at it',
+                  '{reach} can point or look at it',
+                  values,
+                ),
+                recent: msgn(
+                  values.back,
+                  '{back} could in the last {hoursBack} h',
+                  '{back} could in the last {hoursBack} h',
+                  values,
+                ),
+              },
             },
       layout: 'passList',
       // By the time each row shows (when it images the place, or rises),

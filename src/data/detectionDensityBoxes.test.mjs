@@ -431,22 +431,22 @@ test('box and label budgets follow monotonic log-altitude tables, Stop 0 callout
     }
   }
   // Exact anchor values at district (500 m), country (1,400 km), and globe (12,000 km)
-  assert.equal(boxBudgetFor(500, 100), 420);
-  assert.equal(boxBudgetFor(1_400_000, 100), 200);
+  assert.equal(boxBudgetFor(500, 100), 760);
+  assert.equal(boxBudgetFor(1_400_000, 100), 400);
   assert.equal(labelBudgetFor(1_400_000, 100), 74);
-  assert.equal(boxBudgetFor(12_000_000, 100), 160);
+  assert.equal(boxBudgetFor(12_000_000, 100), 300);
   assert.equal(labelBudgetFor(12_000_000, 100), 64);
   // Continuous log-altitude interpolation at 3,448 km sits cleanly between country & continental
   const boxAt3448 = boxBudgetFor(3_448_000, 100);
   const lblAt3448 = labelBudgetFor(3_448_000, 100);
-  assert.ok(boxAt3448 >= 160 && boxAt3448 <= 200, `got ${boxAt3448}`);
+  assert.ok(boxAt3448 >= 300 && boxAt3448 <= 400, `got ${boxAt3448}`);
   assert.ok(lblAt3448 >= 64 && lblAt3448 <= 74, `got ${lblAt3448}`);
 
   // Phone portrait 390x844 clamps to areaFactor 0.4; 4K clamps to 1.5.
   assert.equal(viewportAreaFactor(390, 844), 0.4);
   assert.equal(viewportAreaFactor(1600, 900), 1);
   assert.equal(viewportAreaFactor(3840, 2160), 1.5);
-  assert.equal(boxBudgetFor(12_000_000, 100, 0.4), Math.round(160 * 0.4));
+  assert.equal(boxBudgetFor(12_000_000, 100, 0.4), Math.round(300 * 0.4));
   assert.equal(labelBudgetFor(12_000_000, 100, 0.4), Math.round(64 * 0.4));
 });
 
@@ -8607,6 +8607,56 @@ test('detection uses reconciled spotlight state identically on solve and non-sol
         sawSolve && sawNonSolve,
         `${mode}: must cover both solve and non-solve frames`,
       );
+    }
+  } finally {
+    clearSpotlight();
+    env.cleanup();
+  }
+});
+
+test("a frame reads a row's own record for the spotlight only where no committed result answers", () => {
+  const env = installHostEnv({ altitudeM: 600_000 });
+  try {
+    const source = new DetectionSource();
+    const callsigns = { dal: 'DAL999', ual: 'UAL111', late: 'DAL123' };
+    const described = [];
+    source.describe = (slot) => {
+      const id = source.ids[slot];
+      described.push(id);
+      return { sourceId: id, callsign: callsigns[id] };
+    };
+    const slots = ['dal', 'ual', 'late'].map((id, i) => {
+      const slot = source.slotFor(id);
+      source.setPoint(slot, worldAtScreen(500 + i * 140, 360));
+      source.setType(slot, 'AIR');
+      source.setLabel(slot, id);
+      source.setFixedSize(slot, 12, 12);
+      return slot;
+    });
+    source.setOrder(slots, slots.length);
+    initWorldOverlay(env.viewer);
+    initDetection(
+      env.viewer,
+      [{ id: 'flights', getDetectionSource: () => source }],
+      () => {},
+    );
+    setMode('BALANCED');
+    for (const mode of ['spotlight', 'isolate', 'exclude']) {
+      applySpotlight({ mode, layers: ['flights'], operator: 'Delta' });
+      beginSpotlightReconcile('flights');
+      spotlightVisit('flights', 'dal', { callsign: callsigns.dal });
+      spotlightVisit('flights', 'ual', { callsign: callsigns.ual });
+      endSpotlightReconcile('flights');
+      described.length = 0;
+      let solves = 0;
+      const frames = 10;
+      for (let f = 0; f < frames; f++) {
+        env.advance(16);
+        env.postRender.raise();
+        if (getDetectionDiagnostics().didSolve) solves++;
+      }
+      assert.ok(solves > 0 && solves < frames, `${mode}: both kinds of frame`);
+      assert.deepEqual([...new Set(described)], ['late'], mode);
     }
   } finally {
     clearSpotlight();

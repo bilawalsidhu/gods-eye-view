@@ -27,6 +27,7 @@ import {
   motionPosition,
 } from '../motion/iconMotion.js';
 import { fakeDrawScene } from '../../testSupport/fakeDrawScene.mjs';
+import { Vec3 } from '../../geo/vector.js';
 
 function drawOver(options = {}) {
   const scene = fakeDrawScene();
@@ -349,6 +350,110 @@ test('a segment’s points changed in place by its caller draw as they did after
   same('after a rebase');
 });
 
+test('a GPU row given a CSS colour draws it, and an array colour after it', () => {
+  const { part, draw } = drawOver();
+  const set = draw.icons({ id: 'gpu:css', motionClock: { kind: 'scene' } });
+  const motion = { kind: 'hold', courseDeg: 10 };
+  set.set([icon('c', { color: '#ff8800', motion })]);
+  const { set: gpu } = rows(part, 'gpu:css');
+  const channels = () => {
+    const { red, green, blue, alpha } = gpu.color(gpu.row('c'));
+    return [red, green, blue, alpha].map((c) => Math.round(c * 255));
+  };
+  assert.deepEqual(channels(), [255, 136, 0, 255]);
+  set.upsert([icon('c', { color: 'rgba(0, 0, 255, 0.5)', motion })]);
+  assert.deepEqual(channels(), [0, 0, 255, 128]);
+  set.upsert([icon('c', { color: [0, 1, 0], motion })]);
+  assert.deepEqual(channels(), [0, 255, 0, 255]);
+});
+
+/**
+ * Moves a row, refreshes its atlas, hands the move over again in the
+ * caller's own objects (`shape` gives its ends and fields), changes its end
+ * in place and hands it over again, then rebases. Returns, at each of those
+ * three, whether the row draws the motion as changed (`true`) or as it was
+ * when last copied (`false`).
+ */
+function reatlasInPlace(shape) {
+  const { part, draw } = drawOver();
+  const set = draw.icons({
+    id: 'gpu:reatlas-inplace',
+    motionClock: { kind: 'scene' },
+  });
+  const now = Date.now();
+  const image = { atlas: 'ships', slot: 'x' };
+  const fix = ecef(AT);
+  const lerp = (to) => ({
+    kind: 'lerp',
+    from: fix,
+    to,
+    t0: now,
+    t1: now + 3600000,
+  });
+  const to = ecef(Cesium.Cartesian3.fromDegrees(4.3, 51.95, 2));
+  set.set([icon('m', { image, motion: { kind: 'hold' } })]);
+  assert.equal(
+    set.moveIcons(1, () => ({ id: 'm', pos: fix, motion: lerp(to) })),
+    true,
+  );
+  // The atlas registered: the moved row is written again from its move.
+  draw.atlas('ships', { x: 'ship-x.png' });
+  const { set: rowsOf, position } = rows(part, 'gpu:reatlas-inplace');
+  // Handed over with the same values, in objects of the caller's own.
+  const motion = shape(lerp(to));
+  const before = { ...motion, to: { ...motion.to } };
+  const item = icon('m', { image, pos: fix, motion });
+  set.upsert([item]);
+  const times = [0.6, 0.75, 0.9].map((f) => now + f * 3600000);
+  const draws = (want) =>
+    times.every(
+      (ms) => distance(position('m', ms), motionPosition(want, fix, ms)) < 0.05,
+    );
+  // Whether it draws the motion as changed (true), as it was (false), or
+  // neither (null).
+  const drawn = () =>
+    draws(motion) && !draws(before) ? true : draws(before) ? false : null;
+  const seen = [];
+  assert.ok(draws(before), 'handed over as it moves');
+  motion.to.x += 200;
+  set.upsert([item]);
+  seen.push(drawn());
+  assert.equal(rowsOf.rebase(julian(now + 1900000)), true);
+  seen.push(drawn());
+  return seen;
+}
+
+test('after an atlas refresh, a segment handed over again as it moves still sees its points changed in place, and after a rebase', () => {
+  // Plain ends: the copy kept is the move's, which the changed end differs from.
+  assert.deepEqual(
+    reatlasInPlace((m) => ({ ...m, from: { ...m.from }, to: { ...m.to } })),
+    [true, true],
+  );
+});
+
+test('after an atlas refresh, a segment with a field left undefined, or with class ends, is copied as handed over', () => {
+  // Neither compares equal to the move's copy as a copy of the item would
+  // be made (a spread keeps the undefined field and the class ends), so the
+  // row takes the item's copy, which shares the caller's ends: their change
+  // in place is not seen, nor after a rebase.
+  const vec = (p) => Object.assign(new Vec3(), p);
+  assert.deepEqual(
+    reatlasInPlace((m) => ({
+      ...m,
+      from: { ...m.from },
+      to: { ...m.to },
+      courseSlopeDeg: undefined,
+    })),
+    [false, false],
+    'a field left undefined',
+  );
+  assert.deepEqual(
+    reatlasInPlace((m) => ({ ...m, from: vec(m.from), to: vec(m.to) })),
+    [false, false],
+    'class ends',
+  );
+});
+
 test('a set’s motion clock is the frame’s scene time, or wall time less its delay', (t) => {
   const now = Date.UTC(2024, 5, 1, 12);
   t.mock.timers.enable({ apis: ['Date'], now });
@@ -374,6 +479,52 @@ test('a set’s motion clock is the frame’s scene time, or wall time less its 
     Cesium.JulianDate.equals(sceneHost.renderTime(frameState), frameState.time),
   );
   assert.equal(scene.frameState.time instanceof Cesium.JulianDate, true);
+});
+
+test('a motion clock with its own time is read at that time, live less its delay', () => {
+  const { part, draw } = drawOver();
+  const at = Date.UTC(2024, 5, 1, 12);
+  const live = draw.icons({
+    id: 'gpu:live-at',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => at },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-at').host.renderTime({}),
+    ).getTime(),
+    at - 2000,
+  );
+  const sceneSet = draw.icons({
+    id: 'gpu:scene-at',
+    motionClock: { kind: 'scene', at: () => at },
+  });
+  sceneSet.set([icon('a', { motion: { kind: 'hold' } })]);
+  const frameState = { time: julian(Date.UTC(2020, 0, 1)) };
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:scene-at').host.renderTime(frameState),
+    ).getTime(),
+    at,
+    'not the frame’s scene time',
+  );
+});
+
+test('a motion clock whose own time is not a number reads the renderer’s', (t) => {
+  const now = Date.UTC(2024, 5, 1, 12);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const { part, draw } = drawOver();
+  const live = draw.icons({
+    id: 'gpu:live-nan',
+    motionClock: { kind: 'live', delayMs: 2000, at: () => Number.NaN },
+  });
+  live.set([icon('a', { motion: { kind: 'hold' } })]);
+  assert.equal(
+    Cesium.JulianDate.toDate(
+      part.sets.get('gpu:live-nan').host.renderTime({}),
+    ).getTime(),
+    now - 2000,
+  );
 });
 
 test('a live clock’s new delay is read the next frame with nothing restyled', (t) => {
@@ -1221,7 +1372,10 @@ test('a write that moves a row as it already moves keeps its segment', () => {
 });
 
 test('rows draw where the shared evaluator puts them, with the course it gives', () => {
-  const t0 = Date.now();
+  // A fixed time, not the wall clock's: how near a row's drawn place comes
+  // to the evaluator's depends on the time it is read at, so a test read at
+  // the time it runs passed or failed by when it ran.
+  const t0 = Date.UTC(2026, 11, 18, 12, 0, 0);
   const fix = ecef(Cesium.Cartesian3.fromDegrees(-97.04, 32.9, 10_500));
   const to = { x: fix.x + 4000, y: fix.y - 2500, z: fix.z + 1200 };
   const items = [
@@ -1277,7 +1431,11 @@ test('rows draw where the shared evaluator puts them, with the course it gives',
     }),
   ];
   const { part, draw } = drawOver();
-  const set = draw.icons({ id: 'gpu:shared', motionClock: { kind: 'scene' } });
+  const set = draw.icons({
+    id: 'gpu:shared',
+    // Its clock stands at the same fixed time.
+    motionClock: { kind: 'scene', at: () => t0 },
+  });
   set.set(items);
   const { position, course } = rows(part, 'gpu:shared');
   for (const item of items)
@@ -2238,4 +2396,116 @@ test("a moved icon keeps its own copy of the item's motion and glide, whatever k
       `${id}: its glide kept`,
     );
   });
+});
+
+test('radialBoundsPaddingPx and orbital auto-expansion track O(1) max orbital radius across lerp, hold, moveIcons and reset on clear or full rewrite', () => {
+  const { part, draw } = drawOver();
+  const orbital = draw.icons({
+    id: 'gpu:satellites-moving',
+    motionClock: { kind: 'scene' },
+    radialBoundsPaddingPx: 20,
+  });
+  const implicitOrbital = draw.icons({
+    id: 'gpu:satellites-implicit',
+    motionClock: { kind: 'scene' },
+  });
+  const surface = draw.icons({
+    id: 'gpu:surface-moving',
+    motionClock: { kind: 'scene' },
+  });
+
+  const t0 = BASE_NOON;
+  const ground = { x: 6_378_137, y: 0, z: 0 };
+  const leo = { x: 7_000_000, y: 0, z: 0 };
+  const geo = { x: -42_164_000, y: 0, z: 0 };
+  const heo = { x: 0, y: 90_000_000, z: 0 };
+
+  orbital.set([
+    icon('sat-geo', {
+      pos: leo,
+      motion: { kind: 'lerp', from: leo, to: geo, t0, t1: t0 + 2000 },
+    }),
+  ]);
+  implicitOrbital.set([
+    icon('sat-implicit-geo', {
+      pos: geo,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+  surface.set([
+    icon('surf-flight', {
+      pos: ground,
+      motion: { kind: 'hold' },
+    }),
+  ]);
+
+  const orbitalHost = part.sets.get('gpu:satellites-moving').host;
+  const implicitHost = part.sets.get('gpu:satellites-implicit').host;
+  const surfaceHost = part.sets.get('gpu:surface-moving').host;
+
+  const camDist = 173_800_000 + 6_378_137;
+  const eye = new Cesium.Cartesian3(camDist, 0, 0);
+  const frame = {
+    camera: {
+      positionWC: eye,
+      getPixelSize(sphere, width, height) {
+        const dist = Math.max(
+          1,
+          Cesium.Cartesian3.distance(eye, sphere.center) - sphere.radius,
+        );
+        return (2 * dist * Math.tan(Math.PI / 6)) / Math.min(width, height);
+      },
+    },
+    context: { drawingBufferWidth: 1280, drawingBufferHeight: 800 },
+  };
+
+  // GEO lerp endpoint (`to`) expands the Earth-centred radial bound beyond 42,164 km.
+  const geoBounds = orbitalHost._drawBounds(frame);
+  assert.deepEqual(geoBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(geoBounds.radius > 42_164_000);
+
+  // Orbital set without explicit radialBoundsPaddingPx also expands past GEO radius.
+  const implicitBounds = implicitHost._drawBounds(frame);
+  assert.deepEqual(implicitBounds.center, Cesium.Cartesian3.ZERO);
+  assert.ok(implicitBounds.radius > 42_164_000);
+
+  // Surface set without radialBoundsPaddingPx stays pinned to EARTH_BOUNDS (6,500 km).
+  assert.equal(surfaceHost._drawBounds(frame).radius, 6_500_000);
+
+  // An HEO moveIcons update expands the radial bound beyond 90,000 km in O(1).
+  orbital.upsert([icon('sat-heo', { pos: leo, motion: { kind: 'hold' } })]);
+  assert.equal(
+    orbital.moveIcons(1, () => ({
+      id: 'sat-heo',
+      pos: heo,
+      motion: { kind: 'lerp', from: leo, to: heo, t0, t1: t0 + 2000 },
+    })),
+    true,
+  );
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Partial removal conservatively keeps the max without scanning.
+  orbital.remove(['sat-heo']);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+
+  // Full rewrite (`set`) recomputes from the new items (back to LEO + guard).
+  orbital.set([icon('sat-leo', { pos: leo, motion: { kind: 'hold' } })]);
+  const leoRadius = orbitalHost._drawBounds(frame).radius;
+  assert.ok(leoRadius >= 7_000_000 && leoRadius < 42_164_000);
+
+  // Clearing restores the 6,500 km Earth floor.
+  orbital.clear();
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+  implicitOrbital.clear();
+  assert.equal(implicitHost._drawBounds(frame).radius, 6_500_000);
+
+  // Repopulating with HEO then removing the last row also resets to 6,500 km.
+  orbital.set([icon('sat-heo', { pos: heo, motion: { kind: 'hold' } })]);
+  assert.ok(orbitalHost._drawBounds(frame).radius > 90_000_000);
+  orbital.remove(['sat-heo']);
+  assert.equal(orbitalHost._drawBounds(frame).radius, 6_500_000);
+
+  orbital.dispose();
+  implicitOrbital.dispose();
+  surface.dispose();
 });

@@ -5,7 +5,7 @@
   "title": "New York Statewide Imagery (2019)",
   "provider": "NYS GIS Program Office (ITS)",
   "description": "Aerial orthophotos: Statewide coverage of New York.",
-  "icon": "▣",
+  "icon": "imagesmode",
   "maintainer": "github:asturksever",
   "coverage": {
     "countries": ["US"],

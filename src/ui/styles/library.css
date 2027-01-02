@@ -9,13 +9,11 @@
 
 .data-library-browse {
   width: 100%;
-  min-height: 30px;
-  padding: 6px 10px;
+  padding-inline: 10px;
   border: 1px dashed var(--glass-border-hover);
-  border-radius: var(--btn-radius);
   background: transparent;
   color: var(--text-secondary);
-  font: 600 10px/1.4 var(--font-mono);
+  font-weight: 600;
   letter-spacing: 1.2px;
   cursor: pointer;
   transition:
@@ -37,10 +35,11 @@
 }
 
 .data-library-dialog {
-  /* Frosted rather than opaque: a lighter surface than the rail panels
-     (0.72) keeps the globe's colour visible, and the blur stops the HUD text
-     behind the dialog from competing with the dialog's own. */
-  --glass-bg: rgba(12, 12, 20, 0.55);
+  /* Keep labels and control edges legible over sunlit terrain. */
+  --glass-bg: rgb(var(--color-surface-rgb) / 0.84);
+  --text-secondary: rgb(var(--color-text-primary-rgb) / 0.76);
+  --gev-field-border-color: rgb(var(--color-white-rgb) / 0.5);
+  --gev-action-border-color: var(--gev-field-border-color);
   width: min(560px, calc(100vw - 32px));
   max-height: min(720px, calc(100dvh - 48px));
   margin: auto;
@@ -53,13 +52,7 @@
 }
 
 .data-library-dialog::backdrop {
-  background: rgba(0, 0, 0, 0.12);
-}
-
-.data-library-close {
-  min-width: 30px;
-  font-size: 16px;
-  line-height: 1;
+  background: rgb(var(--color-black-rgb) / 0.12);
 }
 
 /* At a glance: four stat tiles above the intro. Text tokens only. */
@@ -77,8 +70,8 @@
   min-width: 0;
   padding: 8px 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 8px;
-  background: rgba(8, 10, 16, 0.38);
+  border-radius: calc(8px * var(--corner-scale));
+  background: rgb(var(--color-background-rgb) / 0.38);
 }
 
 .data-library-stat-label {
@@ -96,7 +89,7 @@
 
 .data-library-stat-detail {
   margin: 0;
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-size: 10px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -104,7 +97,7 @@
 
 .data-library-intro {
   margin: 0 0 10px;
-  color: rgba(232, 234, 237, 0.72);
+  color: rgb(var(--color-text-primary-rgb) / 0.72);
 }
 
 .data-library-filters {
@@ -125,12 +118,6 @@
   text-transform: uppercase;
 }
 
-.data-library-field .panel-surface-control {
-  text-transform: none;
-  letter-spacing: normal;
-  font-size: 12px;
-}
-
 .data-library-check {
   grid-column: 1 / -1;
   gap: 6px;
@@ -139,6 +126,7 @@
 
 .data-library-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -151,11 +139,12 @@
   font: 10px/1.4 var(--font-mono);
 }
 
-.data-library-reset {
-  min-height: 26px;
-  padding: 3px 10px;
-  font: 600 10px/1.4 var(--font-mono);
-  letter-spacing: 1px;
+/* Remove all is the kit's danger action (action-button.css). Armed, it
+   waits for the confirming click in the danger colour. */
+/* Its armed words are long in some languages: they wrap. */
+.data-library-toolbar .data-library-reset {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .data-library-reset.is-armed {
@@ -179,12 +168,12 @@
   row-gap: 4px;
   padding: 10px;
   border: 1px solid var(--glass-border);
-  border-radius: 10px;
-  background: rgba(8, 10, 16, 0.38);
+  border-radius: calc(10px * var(--corner-scale));
+  background: rgb(var(--color-background-rgb) / 0.38);
 }
 
 .data-library-item.is-on {
-  border-color: var(--accent-glow);
+  border-color: var(--selected-border);
 }
 
 .data-library-item.is-unavailable .data-library-name,
@@ -205,10 +194,10 @@
   gap: 6px;
 }
 
+/* A card's Add, Remove and Zoom are ordinary actions (action-button.css):
+   every card offers them, so none is the dialog's one main action. */
 .data-library-action {
   min-width: 82px;
-  font: 600 10px/1.4 var(--font-mono);
-  letter-spacing: 1px;
 }
 
 .data-library-item-head {
@@ -220,8 +209,10 @@
 }
 
 .data-library-icon {
+  align-self: center;
   width: 14px;
   color: var(--accent);
+  font-size: 14px;
   text-align: center;
 }
 
@@ -236,23 +227,15 @@
   gap: 4px;
 }
 
-.data-library-badge {
-  padding: 0 5px;
-  border: 1px solid var(--glass-border-hover);
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font: 600 9px/1.6 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-
+/* A badge is a read-only chip (chip.css); a tone keys it with a colour. */
 .data-library-badge--good {
   border-color: var(--accent-glow);
   color: var(--accent);
 }
 
 .data-library-badge--warn {
-  border-color: rgba(255, 194, 61, 0.45);
-  color: #ffc23d;
+  border-color: rgb(var(--color-warning-rgb) / 0.45);
+  color: var(--color-warning);
 }
 
 .data-library-description,
@@ -263,7 +246,7 @@
 }
 
 .data-library-meta {
-  color: rgba(232, 234, 237, 0.68);
+  color: rgb(var(--color-text-primary-rgb) / 0.68);
   font-size: 11px;
 }
 
@@ -293,7 +276,7 @@
 }
 
 .data-library-spec dt {
-  color: rgba(232, 234, 237, 0.56);
+  color: rgb(var(--color-text-primary-rgb) / 0.56);
   font: 9px/1.4 var(--font-mono);
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -307,7 +290,7 @@
 }
 
 .data-library-reason {
-  color: #ffc23d;
+  color: var(--color-warning);
   font: 10px/1.5 var(--font-mono);
 }
 

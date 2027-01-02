@@ -106,6 +106,33 @@ test('the head is a layer block’s: feed dot, icon, title and how many, as a he
   assert.equal(head.querySelector('strong').textContent, '12');
 });
 
+test('plain: no block, the head a label with no dot or icon, the count at its end', async (t) => {
+  const { $ } = mount(t, { plain: true });
+  await settle();
+  assert.ok($('section').classList.contains('context-list-card--plain'));
+  const head = $('h4.view-context__block-head');
+  assert.equal(head.querySelector('.view-context__dot'), null);
+  assert.equal(head.querySelector('.material-symbols-outlined'), null);
+  assert.equal(
+    head.querySelector('.view-context__block-name').textContent,
+    'Fruit',
+  );
+  assert.equal(head.querySelector('strong').textContent, '12');
+});
+
+test('groupsNamed sets how many groups the bar names before Other', async (t) => {
+  const { state } = mount(t, { groupBy: (item) => item.kind, groupsNamed: 4 });
+  await settle();
+  const legend = () =>
+    [...document.querySelectorAll('.view-context__bar-key span')].map(
+      (part) => part.textContent,
+    );
+  assert.deepEqual(legend(), ['apple 6', 'pear 2', 'plum 2', 'fig 2']);
+  state.groupsNamed = 2;
+  await settle();
+  assert.deepEqual(legend(), ['apple 6', 'pear 2', 'Other 4']);
+});
+
 test('groupBy draws the bar: the three largest groups named, the rest as Other, adding up', async (t) => {
   const { $, state } = mount(t, { groupBy: (item) => item.kind });
   await settle();

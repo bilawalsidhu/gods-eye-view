@@ -1,5 +1,5 @@
 import { drawOf, findCamera, findQuery } from '../../render/rendererOf.js';
-import { LonLat, toLonLatInto } from '../../geo/ellipsoid.js';
+import { LonLat, toLonLatH, toLonLatInto } from '../../geo/ellipsoid.js';
 import { distance } from '../../geo/vector.js';
 import { TRAIL_DRAW_ORDER } from '../../data/spriteOrder.js';
 import { worldClock } from '../../time/worldClock.js';
@@ -333,6 +333,7 @@ export function createRendering({
   function _attach(viewer) {
     _attachTo(drawOf(viewer));
     parts.viewSprites?._attach?.(viewer);
+    listenToClock();
   }
 
   /** Make the layer's sets on `draw`, a draw port. */
@@ -360,6 +361,7 @@ export function createRendering({
 
   /** Dispose of the sets; the dots and rings go with them. */
   function _detach(viewer) {
+    stopListeningToClock();
     parts.viewSprites?._detach?.();
     coreSeekRemaining = 0;
     trackedSolidColor = null;
@@ -794,7 +796,8 @@ export function createRendering({
     if (typeof parts.controls?._spotlightRecord === 'function')
       return parts.controls._spotlightRecord(noradId, pos);
     const sat = layerState._catalog?.get(noradId) ?? null;
-    if (!sat || !pos || !getSpotlightState()?.spec?.region) return sat;
+    const region = getSpotlightState()?.spec?.region;
+    if (!sat || !pos || !region) return sat;
     _spotlightGeo.x = pos.x;
     _spotlightGeo.y = pos.y;
     _spotlightGeo.z = pos.z;
@@ -807,6 +810,7 @@ export function createRendering({
           lon: _spotlightGeo.lon,
           latitude: _spotlightGeo.lat,
           longitude: _spotlightGeo.lon,
+          ...(region.frame ? { altitudeM: toLonLatH(pos)?.height } : {}),
         }
       : sat;
   }
@@ -886,6 +890,26 @@ export function createRendering({
   /** Where a dot is drawn (ECEF), or null. */
   function _pointPosition(noradId) {
     return layerState._points.get(noradId)?.pos || null;
+  }
+
+  /**
+   * Where a dot is drawn (ECEF), copied into the caller's `out` (x, y, z, in
+   * that order): true, or false with `out` untouched when it has none (where
+   * `_pointPosition` answers null). The form a rendering that keeps no object per
+   * dot implements: what a caller keeps is its own. Such a rendering may answer
+   * `_pointPosition` with one view it re-aims on every call, so code
+   * that keeps a position past another read reads it here (`pointInto`).
+   * @param {number} noradId
+   * @param {{x: number, y: number, z: number}} out
+   * @returns {boolean}
+   */
+  function _pointPositionInto(noradId, out) {
+    const pos = layerState._points.get(noradId)?.pos;
+    if (!pos) return false;
+    out.x = pos.x;
+    out.y = pos.y;
+    out.z = pos.z;
+    return true;
   }
 
   /**
@@ -1497,7 +1521,42 @@ export function createRendering({
    * @param {{frame: number}} [t] The frame port's tick.
    */
 
+  /**
+   * Whether the world time was moved by hand since the satellites last
+   * updated: a clock jump, or any change while the clock is paused (a seek).
+   * Heard from the world clock as it changes, so the frames between update
+   * frames read one flag and allocate nothing.
+   */
+  let handMoved = false;
+  let seenJumps = -1;
+  let offClock = null;
+  const onClock = (state) => {
+    if (state.jumps !== seenJumps) {
+      seenJumps = state.jumps;
+      handMoved = true;
+    } else if (!state.live && !state.playing) handMoved = true;
+  };
+  function listenToClock() {
+    if (offClock) return;
+    seenJumps = worldClock.getState().jumps;
+    offClock = worldClock.subscribe(onClock);
+  }
+  function stopListeningToClock() {
+    offClock?.();
+    offClock = null;
+  }
+  const timeMovedByHand = () => handMoved;
+
   function _preRenderTick(t) {
+    // The map draws every frame; the satellites update on their update
+    // frames only (renderGovernor.js isUpdateFrame), as their pace holds
+    // them, and at once when the time is moved by hand.
+    if (
+      services.render?.isUpdateFrame?.('satellites') === false &&
+      !timeMovedByHand()
+    )
+      return;
+    handMoved = false;
     if (layerState._enabled) _tick();
     // The frame's sample is taken from here on (the tracked dot above was
     // drawn from the last one, as the camera framed it).
@@ -1866,6 +1925,8 @@ export function createRendering({
     let activeCount = 0;
     for (const [noradId, point] of points || []) {
       if (noradId === trackedId || !point?.pos) continue;
+      // Its colour first: the catalog read behind it would end the record.
+      const base = baseColorFor(noradId);
       const satRecord = _spotlightRecord(noradId, point.pos);
       const cameraDistance = cameraDistanceFor(point.pos);
       const distanceScale = nearFarScalarValueAtDistance(
@@ -1891,7 +1952,6 @@ export function createRendering({
       });
       transitioning ||= focus.transitioning;
       if (focus.active) activeCount += 1;
-      const base = baseColorFor(noradId);
       point._baseColor = base;
       point._basePixelSize = basePx;
       point._focusAlpha = focus.factor;
@@ -2006,6 +2066,7 @@ export function createRendering({
     _removePoint,
     _clearPoints,
     _pointPosition,
+    _pointPositionInto,
     _pointDrawnSizeAt,
     _hidePoint,
     _restorePoint,

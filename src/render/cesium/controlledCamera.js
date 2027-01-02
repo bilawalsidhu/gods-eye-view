@@ -11,7 +11,8 @@
  *   writes it exactly (out of any `lookAt` transform), its vertical field
  *   of view as Cesium's `fov`, which spans the wider side of the canvas;
  * - `viewport()` is the canvas's CSS size, `pickPosition` and
- *   `sampleHeightNow` the query port's, `requestRender` the frame port's,
+ *   `sampleHeightNow` the query port's, `surfaceWithin` its `query.js`
+ *   beside it, `requestRender` the frame port's,
  *   `itemPosition` where the draw port draws an item it moves itself.
  *
  * Cesium's own camera controls are kept off for as long as the port lives
@@ -27,6 +28,7 @@
  */
 import * as Cesium from 'cesium';
 import { acquireCameraInput } from './cameraInput.js';
+import { canvasSizeOf } from './canvasSize.js';
 import { sameEye } from './common.js';
 import { reuseEyeGroundHeight } from './eyeGroundHeight.js';
 
@@ -63,12 +65,15 @@ const plain = (v) => ({ x: v.x, y: v.y, z: v.z });
  * @param {{
  *   scene: object,
  *   controller: import('../contract/camera').CameraControllerFactory,
- *   query: {pickPosition?: Function, sampleHeightNow?: Function},
+ *   query: {pickPosition?: Function, sampleHeightNow?: Function, surfaceWithin?: Function},
  *   itemPosition?: (item: {set: string, id: string|number}, aheadMs?: number) => object|null,
  *   requestRender: (reason: string) => void,
  *   report: (error: unknown) => void,
  *   thresholds: boolean,
  *   followFrame: boolean,
+ *   keepEarthFramed?: boolean,
+ *   northLock?: boolean,
+ *   eyeHeight?: boolean,
  *   keyTarget?: EventTarget,
  * }} options
  * @returns {{
@@ -91,6 +96,7 @@ export function createControlledCamera({
   followFrame,
   keepEarthFramed = true,
   northLock = true,
+  eyeHeight = true,
   keyTarget = globalThis.document,
 }) {
   const camera = scene.camera;
@@ -198,10 +204,13 @@ export function createControlledCamera({
         up: plain(eye.up),
       };
     },
-    viewport: () => ({
-      width: canvas.clientWidth || canvas.width,
-      height: canvas.clientHeight || canvas.height,
-    }),
+    viewport() {
+      const size = canvasSizeOf(scene);
+      return {
+        width: size.clientWidth || canvas.width,
+        height: size.clientHeight || canvas.height,
+      };
+    },
     requestRender,
     ...(query.pickPosition
       ? { pickPosition: (x, y) => query.pickPosition(x, y) }
@@ -210,6 +219,12 @@ export function createControlledCamera({
       ? {
           sampleHeightNow: (point, options) =>
             query.sampleHeightNow(point, options),
+        }
+      : {}),
+    ...(query.surfaceWithin
+      ? {
+          surfaceWithin: (point, reachM, options) =>
+            query.surfaceWithin(point, reachM, options),
         }
       : {}),
     ...(itemPosition ? { itemPosition } : {}),
@@ -226,6 +241,7 @@ export function createControlledCamera({
   if (!followFrame) delete port.followFrame;
   if (!keepEarthFramed) delete port.controls.keepEarthFramed;
   if (!northLock) delete port.controls.northLocked;
+  if (!eyeHeight) delete port.eyeHeight;
 
   // Cesium's own controls stay off while the controller drives the camera.
   const ownInput = acquireCameraInput(scene);

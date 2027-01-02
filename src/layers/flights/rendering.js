@@ -1,7 +1,7 @@
 import {
   GROUND_STATION_MODEL,
   aircraftLayerModelSpec,
-  aircraftModelSpecCacheKey,
+  aircraftSpecCacheEntry,
   contactModelSpecs,
 } from './modelSpec.js';
 import { isEmergency } from '../../data/aircraftEmergency.js';
@@ -99,12 +99,11 @@ export function createRendering({
     if (own) return own;
     if (meta?.transmitter === true || meta?.stationType)
       meta = GROUND_STATION_MODEL;
-    const key = aircraftModelSpecCacheKey(meta);
-    const cached = flightState._specCache.get(key);
-    if (cached) return cached;
+    const entry = aircraftSpecCacheEntry(flightState._specCache, meta);
+    if (entry.spec) return entry.spec;
     const spec = aircraftLayerModelSpec(meta);
     // Not cached before the model set loads: the answer changes once it has.
-    if (spec.model) flightState._specCache.set(key, spec);
+    if (spec.model) entry.spec = spec;
     return spec;
   }
 

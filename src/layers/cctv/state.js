@@ -125,6 +125,10 @@ export function createState({ services }) {
   // The cohort minus grouped cameras, last drawn by refreshCoverageStyles.
   // These belong to the geometry working set even off screen.
   layerState._coverageVisibleIds = new Set();
+  // Cached nearest-N coverage cohort keyed by active selection, catalog, and
+  // calibrated camera position revision.
+  layerState._coverageVisibleCache = null;
+  layerState._cameraPositionRevision = 0;
 
   // View pass triggers besides camera settle: an interval while the camera
   // moves, and a canvas resize observer.

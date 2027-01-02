@@ -27,6 +27,9 @@ function fix(timeMs, lat, lon, heightM, velocity, track) {
   };
 }
 
+/** Whether the frame under way is an update frame (renderGovernor.js). */
+const updateFrames = { now: true };
+
 function services(trail, ground) {
   const names = [
     'picking',
@@ -54,6 +57,7 @@ function services(trail, ground) {
       publishFocusTargetAt() {},
       publishFocusTargetFromCachedPosition() {},
     },
+    render: { isUpdateFrame: () => updateFrames.now },
     groundSnap: { createGroundSnap: () => ({ clear() {} }) },
     trails: trail,
     geoid: { ensureGeoidReady: async () => {}, geoidHeight: () => 0 },
@@ -324,6 +328,26 @@ test('military: a report from a turn lands while the icon coasts: the trail runs
     assertNoSpur(line, 'trail');
     assertNoSpur(h.head(), 'head');
   } finally {
+    h.restore();
+  }
+});
+
+test("military: the tracked trail's head is drawn on update frames only, while the map draws every frame", () => {
+  const { fixes, info } = departure();
+  const start = T0 + 90 * SEC + RENDER_DELAY_SEC * SEC;
+  const h = harness({ fixes, info, nowMs: start });
+  try {
+    h.tracking._startTrail(ICAO);
+    h.run(start + 1 * SEC);
+    const drawnHead = h.head();
+    updateFrames.now = false;
+    h.run(start + 2 * SEC);
+    assert.deepEqual(h.head(), drawnHead, 'between update frames it holds');
+    updateFrames.now = true;
+    h.run(start + 2 * SEC + 100);
+    assert.notDeepEqual(h.head(), drawnHead, 'and moves on the next');
+  } finally {
+    updateFrames.now = true;
     h.restore();
   }
 });
