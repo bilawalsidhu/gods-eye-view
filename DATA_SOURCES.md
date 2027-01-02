@@ -688,11 +688,25 @@ id. A non-empty local pack replaces the live open-data camera packs unless
 `CCTV_FORCE_AUSTIN=1` is set. The packs under `config/` show the schema, and a
 pack's cameras keep their own source's license and attribution.
 
-The optional Melbourne pack (`config/cctv_sources.melbourne.json`) lists outdoor
-snapshots from Beaumaris Yacht Club, Carrum Sailing and Motor Boat Club,
-Sandringham Yacht Club, and Transurban. Attribution is recorded on each camera.
-The pack does not bundle images or contain login values; the server requests
-snapshots at runtime. Reuse terms are not yet verified for these sources.
+The optional Melbourne pack (`config/cctv_sources.melbourne.json`) maps 13
+feeds from the [Melbourne Camera Wall](https://github.com/Yogurt-The-Cat/melbourne-camera-wall).
+It includes snapshots from Beaumaris Yacht Club, Beaumaris Motor Yacht Squadron,
+Carrum Sailing and Motor Boat Club, Royal Brighton Yacht Club, Sandringham Yacht
+Club, Transurban, and the five [Royal Melbourne Yacht Squadron webcams](https://rmys.com.au/live-webcam/),
+plus the Federation Square live stream. The RMYS snapshot requests use the same
+parameter published in the club's public Mangocam embeds. Attribution is recorded
+on each camera. Media is requested at runtime, not bundled; reuse terms are unverified.
+Some pins represent the venue rather than a surveyed camera mount.
+
+The other 25 wall entries are not mapped yet:
+
+- **Transurban JPEGs 01, 03, 05–10, and 13–16:** confirm camera locations.
+- **Melbourne CBD west towards Crown:** confirm the camera's location, not just its view.
+- **Eight Windy entries:** confirm locations, geographic scope, and reuse terms.
+- **Three Gippsland Ports streams:** match each stream to its camera location on the
+  [operator's webcam site](https://gippslandports.vic.gov.au/boating/webcams/).
+- **Moorabbin Airport 135°:** confirm the ArgosAtlas feed's provenance and allowed
+  use; the official aviation camera service restricts non-aviation use.
 
 ---
 
