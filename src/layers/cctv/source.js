@@ -22,7 +22,6 @@ function frameUrlFor(
   refreshMs = ACTIVE_FRAME_REFRESH_MS,
   { snapshotOnly = false, liveOnly = false } = {},
 ) {
-  if (camera.feedType === 'link') return '';
   const cadenceMs = Math.max(
     1000,
     safeNumber(refreshMs, ACTIVE_FRAME_REFRESH_MS),
@@ -43,7 +42,6 @@ function frameUrlFor(
   return `${FRAME_ENDPOINT}/${encodeURIComponent(camera.id)}?${params.toString()}`;
 }
 function mediaUrlFor(camera, grant = '') {
-  if (camera.feedType === 'link') return '';
   const url = `${MEDIA_ENDPOINT}/${encodeURIComponent(camera.id)}?ts=${Math.floor(Date.now() / 15000)}`;
   return grant ? `${url}&grant=${encodeURIComponent(grant)}` : url;
 }
@@ -91,9 +89,13 @@ export function createCctvSource({
       { signal, refreshMs, snapshotOnly = false, liveOnly = false } = {},
     ) {
       signal?.throwIfAborted();
-      const url = frameUrlFor(camera, refreshMs, { snapshotOnly, liveOnly });
-      if (!url) throw new Error('Camera is available only on the provider site');
-      const response = await fetchImpl(url, { cache: 'no-store', signal });
+      const response = await fetchImpl(
+        frameUrlFor(camera, refreshMs, { snapshotOnly, liveOnly }),
+        {
+          cache: 'no-store',
+          signal,
+        },
+      );
       if (!response.ok) throw new Error('Camera frame HTTP ' + response.status);
       const bytes = new Uint8Array(await response.arrayBuffer());
       signal?.throwIfAborted();

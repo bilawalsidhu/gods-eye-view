@@ -174,8 +174,7 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
 
 <template>
   <section class="cctv-preview">
-    <p v-if="providerPage"><a :href="providerPage" target="_blank" rel="noopener noreferrer">{{ t('Open on provider site') }}</a></p>
-    <div v-else-if="quebecCamera" ref="quebecHost"></div>
+    <div v-if="quebecCamera" ref="quebecHost"></div>
     <div v-else class="cctv-preview__frame" :class="{ 'is-empty': !src && !hasCanvas }">
       <div v-if="wantsCanvas" v-show="showCanvas" ref="videoHost" class="cctv-preview__video" role="img" :aria-label="liveName"></div>
       <img v-if="src && !showCanvas" :src="src" :alt="name || t('Camera frame')" />
@@ -189,6 +188,7 @@ watch(() => props.shown && props.pageShown ? props.cameraId : '', (cameraId, _, 
       </UiButton>
     </div>
     <time v-if="time && !showCanvas" class="cctv-preview__time" :datetime="datetime">{{ time }}</time>
+    <p v-if="providerPage && !quebecCamera"><a :href="providerPage" target="_blank" rel="noopener noreferrer">{{ t('Open on provider site') }}</a></p>
     <Teleport to="body">
       <div v-if="big" class="cctv-popup" role="dialog" data-owns-escape :aria-label="name || t('Camera view')" @click.self="big = false">
         <figure class="cctv-popup__card">

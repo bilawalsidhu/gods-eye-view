@@ -688,9 +688,8 @@ id. A non-empty local pack replaces the live open-data camera packs unless
 `CCTV_FORCE_AUSTIN=1` is set. The packs under `config/` show the schema, and a
 pack's cameras keep their own source's license and attribution.
 
-The optional Melbourne pack (`config/cctv_sources.melbourne.json`) maps 26
-in-app feeds and three link-only Gippsland cameras from the
-[Melbourne Camera Wall](https://github.com/Yogurt-The-Cat/melbourne-camera-wall).
+The optional Melbourne pack (`config/cctv_sources.melbourne.json`) maps 29
+in-app feeds based on the [Melbourne Camera Wall](https://github.com/Yogurt-The-Cat/melbourne-camera-wall).
 It includes the Federation Square live stream, the five
 [Royal Melbourne Yacht Squadron webcams](https://rmys.com.au/live-webcam/),
 other yacht-club snapshots, 13 Transurban traffic feeds, and the MyAirportCams
@@ -704,6 +703,15 @@ tunnel alignments, using [OpenStreetMap contributors (ODbL)](https://www.openstr
 The CBD pin is a landmark-based area estimate, not a confirmed mount. The new
 traffic and CBD entries record positional uncertainty and do not define camera pose.
 
+**Gippsland Ports.** The original Camera Wall playlists returned HTTP 404.
+Jemmy's Point, Flagstaff, and Bastion Point (Mallacoota) use the public JPEG
+snapshots (`snapshot.jpg`) shown by the IPCamLive player, not the HLS playlist.
+Snapshots refresh at most once a minute while selected. These URLs contain
+current stream IDs and can go stale; each camera card links to the official
+[Gippsland Ports webcam page](https://gippslandports.vic.gov.au/boating/webcams/).
+In-app video playback is not enabled, and the official player retains its domain
+restriction and 25-minute viewing limit.
+
 The other Camera Wall entries use provider pages rather than in-app playback:
 
 - **Eight Windy entries are outside Victoria.** View them through Windy:
@@ -715,14 +723,6 @@ The other Camera Wall entries use provider pages rather than in-app playback:
   [Ambae (Vanuatu)](https://www.windy.com/webcams/1739751599),
   [Launceston Airport (Tasmania)](https://www.windy.com/webcams/1793884592), and
   [Mount Quandong near Proserpine (QLD)](https://www.windy.com/webcams/1793898761).
-- **Gippsland Ports:** The original Camera Wall playlists returned HTTP 404.
-  Replacement HLS playlists were verified against the official player metadata:
-  `51dqyafmp42pu0h8x` is Jemmy's Point, `5146zvxvapsqkzbcx` is Flagstaff, and
-  `3erwicy4gasfzult2` is the Bastion Point camera at Mallacoota. All three
-  playlists responded when checked. These are current stream IDs, not permanent
-  camera links. The three approximate map pins instead open the
-  [operator's webcam page](https://gippslandports.vic.gov.au/boating/webcams/).
-  This preserves the player's domain restriction and 25-minute viewing limit.
 - **Moorabbin Airport 135°:** ArgosAtlas serves a JPEG but no source or reuse
   terms were verified for that entry. The [official Airservices camera page](https://weathercams.airservicesaustralia.com/asa-airports/moorabbin-aero/)
   restricts the images to aviation use.

@@ -69,10 +69,7 @@ export function presentCctvPanel(state, enabled) {
   const dirty = !!activeCamera?.calDirty;
   const calBadge = dirty ? 'edited' : badge || '';
   const status = CAL_STATUS_WORDS[calBadge];
-  const providerPage =
-    enabled && activeCamera?.feedType === 'link'
-      ? publicHttpsUrl(activeCamera.sourceUrl)
-      : null;
+  const providerPage = enabled ? publicHttpsUrl(activeCamera?.sourceUrl) : null;
   return {
     enabled,
     providerPage: providerPage
