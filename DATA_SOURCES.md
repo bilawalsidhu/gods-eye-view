@@ -688,8 +688,8 @@ id. A non-empty local pack replaces the live open-data camera packs unless
 `CCTV_FORCE_AUSTIN=1` is set. The packs under `config/` show the schema, and a
 pack's cameras keep their own source's license and attribution.
 
-The optional Melbourne pack (`config/cctv_sources.melbourne.json`) maps 29
-in-app feeds based on the [Melbourne Camera Wall](https://github.com/Yogurt-The-Cat/melbourne-camera-wall).
+The optional Melbourne pack (`config/cctv_sources.melbourne.json`) maps 38
+in-app feeds, including sources from the [Melbourne Camera Wall](https://github.com/Yogurt-The-Cat/melbourne-camera-wall).
 It includes the Federation Square live stream, the five
 [Royal Melbourne Yacht Squadron webcams](https://rmys.com.au/live-webcam/),
 other yacht-club snapshots, 13 Transurban traffic feeds, and the MyAirportCams
@@ -711,6 +711,21 @@ current stream IDs and can go stale; each camera card links to the official
 [Gippsland Ports webcam page](https://gippslandports.vic.gov.au/boating/webcams/).
 In-app video playback is not enabled, and the official player retains its domain
 restriction and 25-minute viewing limit.
+
+**Additional Victorian snapshots.** Three [Westernport Yacht Club](https://www.webcams.westernport.org.au/)
+views at Balnarring Beach, two [Somers Yacht Club](https://www.somersyc.com.au/webcams/webcam1.html)
+views, the Cowes Yacht Club [west](https://webcam.io/webcams/gMERp9) and
+[north](https://webcam.io/webcams/bzNeYP) views via webcam.io, plus
+[Mickleham Weather](https://www.micklehamweather.com/weather34-large-cam.php)
+and [Loch Sport Boat Club](https://weather.lochsportboatclub.com.au/).
+These are periodic JPEGs, not continuous video. Pins use approximate
+OpenStreetMap club or locality references, not verified camera mounts.
+Image reuse terms are unverified. Somers East occasionally returned an
+unavailable or incomplete frame in testing; a later fetch succeeded.
+The Cowes snapshot proxy follows one
+redirect only, from each exact `latest.jpg` URL to a dated JPEG for the
+same camera ID on `assets13.webcam.io`. Other media retain the original
+redirect rules.
 
 The other Camera Wall entries use provider pages rather than in-app playback:
 

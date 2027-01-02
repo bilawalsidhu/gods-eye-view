@@ -540,7 +540,7 @@ export async function fetchTxdotSnapshot(
   }
 }
 
-/** Redirect hops the frame path will follow, and only within the same host. */
+/** Maximum redirect hops for a frame request. */
 const MAX_SAME_HOST_REDIRECTS = 2;
 
 /**
@@ -584,10 +584,17 @@ function withinPinnedPrefix(url) {
   return !prefixes || prefixes.some((p) => pinnedCameraUrl(url.href, p));
 }
 
+// Cowes' two public latest.jpg endpoints each issue one redirect to a dated
+// still on webcam.io's assets13 CDN. Pin the host, path, and same camera ID.
+const COWES_SNAPSHOT_ID =
+  /^https:\/\/webcam\.io\/webcams\/(gMERp9|bzNeYP)\/latest\.jpg$/;
+const COWES_CDN_PATH =
+  /^\/w13\/(gMERp9|bzNeYP)\/[0-9]{8}\/[0-9]{6}-[a-f0-9]+\.jpg$/;
+
 /**
- * Fetch a registered frame URL following redirects ONLY within the original
- * origin (scheme, host and port; at most MAX_SAME_HOST_REDIRECTS hops) and,
- * on a pinned camera host, within its pinned directory.
+ * Fetch a registered frame URL following redirects within the original
+ * origin and any pinned directory, except for the two exact Cowes stills
+ * when requested by the snapshot fetcher. No other media uses this exception.
  * Default redirect-following would let an upstream steer a host-pinned
  * request, and its host-specific headers, to any origin, another port, or a
  * plaintext downgrade.
@@ -595,10 +602,15 @@ function withinPinnedPrefix(url) {
  * @param {string} url
  * @param {object} init - fetch init (headers, signal).
  * @param {typeof fetch} fetchImpl
- * @returns {Promise<Response|null>} Final response, or null on an off-host or
- *   over-long redirect chain.
+ * @param {boolean} allowCowesSnapshotRedirect - Enable the exact Cowes CDN hop.
+ * @returns {Promise<Response|null>} Final response, or null on a refused redirect.
  */
-export async function fetchWithinHost(url, init, fetchImpl = fetch) {
+export async function fetchWithinHost(
+  url,
+  init,
+  fetchImpl = fetch,
+  allowCowesSnapshotRedirect = false,
+) {
   let current;
   try {
     current = new URL(url);
@@ -606,6 +618,8 @@ export async function fetchWithinHost(url, init, fetchImpl = fetch) {
     return null;
   }
   const origin = current.origin;
+  const cowesId =
+    allowCowesSnapshotRedirect && current.href.match(COWES_SNAPSHOT_ID)?.[1];
   for (let hop = 0; hop <= MAX_SAME_HOST_REDIRECTS; hop++) {
     const upstream = await fetchImpl(current.toString(), {
       ...init,
@@ -624,7 +638,21 @@ export async function fetchWithinHost(url, init, fetchImpl = fetch) {
     } catch {
       return null;
     }
-    if (next.origin !== origin || !withinPinnedPrefix(next)) return null;
+    if (cowesId) {
+      if (
+        hop !== 0 ||
+        next.origin !== 'https://assets13.webcam.io' ||
+        next.username ||
+        next.password ||
+        next.search ||
+        next.hash ||
+        next.pathname.match(COWES_CDN_PATH)?.[1] !== cowesId
+      ) {
+        return null;
+      }
+    } else if (next.origin !== origin || !withinPinnedPrefix(next)) {
+      return null;
+    }
     current = next;
   }
   return null;
@@ -908,6 +936,7 @@ export async function fetchCctvImageFromUpstream(
         signal: controller.signal,
       },
       fetchImpl,
+      true,
     );
     if (!upstream) return null;
     if (!upstream.ok) {
@@ -921,8 +950,8 @@ export async function fetchCctvImageFromUpstream(
       if (!body) return null;
       return { ok: true, body, contentType };
     }
-    // Redirects already stay inside the pinned directory (fetchWithinHost),
-    // so the requested URL decides which origin answered.
+    // The octet-stream providers stay inside their pinned directories, so
+    // the requested URL decides which origin answered for those providers.
     if (
       parseMediaType(upstreamType)?.essence === 'application/octet-stream' &&
       cctvOctetStreamJpegAllowed(url)
